@@ -1,0 +1,201 @@
+package mx.cristopher.motodeck
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+@Composable
+fun SettingsScreen(onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val hasAccess by RideState.hasNotificationAccess.collectAsState()
+    val voiceMode by RideState.voiceMode.collectAsState()
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Deck.Background)
+            .systemBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Regresar", tint = Color.White)
+            }
+            Text("Ajustes", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        }
+
+        // ---------- Permisos ----------
+        Section("Permisos")
+        Status(hasAccess, "Acceso a notificaciones")
+        Button(
+            onClick = { ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Abrir acceso a notificaciones") }
+
+        val ignoringBattery = isIgnoringBattery(ctx)
+        Status(ignoringBattery, "Sin restricción de batería")
+        Button(
+            onClick = { requestIgnoreBattery(ctx) },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Quitar ahorro de batería") }
+        Hint(
+            "En tu Oppo también ve a Ajustes › Batería › MotoDeck y activa \"Permitir actividad en " +
+                "segundo plano\". Y en la vista de apps recientes, baja la tarjeta de MotoDeck para " +
+                "ponerle el candadito. Si no, ColorOS puede cerrarla mientras manejas."
+        )
+
+        // ---------- Voz ----------
+        Section("Voz")
+        VoiceMode.entries.forEach { mode ->
+            Row(
+                Modifier.fillMaxWidth().clickable { Prefs.setVoiceMode(ctx, mode) },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = voiceMode == mode, onClick = { Prefs.setVoiceMode(ctx, mode) })
+                Text(mode.label, color = Color.White, fontSize = 17.sp)
+            }
+        }
+        Button(
+            onClick = {
+                val s = RideState.service
+                if (s == null) Toast.makeText(ctx, "Primero da el permiso de notificaciones", Toast.LENGTH_SHORT).show()
+                else s.speak("Hola Cristopher, así se escuchan tus mensajes")
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = Deck.Voice),
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Probar voz") }
+        Hint("Con el casco y audífonos Bluetooth, Spotify baja el volumen mientras te lee el mensaje.")
+
+        // ---------- Apps ----------
+        Section("¿De qué apps te aviso?")
+        var allowAll by remember { mutableStateOf(Prefs.allowAll(ctx)) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Todas las apps", color = Color.White, fontSize = 17.sp, modifier = Modifier.weight(1f))
+            Switch(checked = allowAll, onCheckedChange = { allowAll = it; Prefs.setAllowAll(ctx, it) })
+        }
+        if (!allowAll) {
+            Prefs.KNOWN_APPS.forEach { (pkg, name) ->
+                var checked by remember { mutableStateOf(pkg in Prefs.enabledApps(ctx)) }
+                Row(
+                    Modifier.fillMaxWidth().clickable {
+                        checked = !checked; Prefs.setAppEnabled(ctx, pkg, checked)
+                    },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = checked, onCheckedChange = {
+                        checked = it; Prefs.setAppEnabled(ctx, pkg, it)
+                    })
+                    Text(name, color = Color.White, fontSize = 17.sp)
+                }
+            }
+        }
+        Hint("Las llamadas entrantes siempre se anuncian.")
+
+        // ---------- Playlists ----------
+        Section("Botones de playlist")
+        Hint("En Spotify: abre la playlist › ⋯ › Compartir › Copiar enlace, y pégalo aquí.")
+        (0..1).forEach { slot -> PlaylistEditor(ctx, slot) }
+
+        Spacer(Modifier.height(32.dp))
+    }
+}
+
+@Composable
+private fun PlaylistEditor(ctx: Context, slot: Int) {
+    var name by remember { mutableStateOf(Prefs.playlistName(ctx, slot)) }
+    var link by remember { mutableStateOf(Prefs.playlistLink(ctx, slot)) }
+    val valid = link.isBlank() || MediaActions.toSpotifyUri(link) != null
+
+    Column(Modifier.padding(vertical = 8.dp)) {
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it; Prefs.setPlaylist(ctx, slot, it, link) },
+            label = { Text("Nombre del botón ${slot + 1}") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = link,
+            onValueChange = { link = it; Prefs.setPlaylist(ctx, slot, name, it) },
+            label = { Text("Link de Spotify") },
+            singleLine = true,
+            isError = !valid,
+            supportingText = { if (!valid) Text("Ese link no parece de Spotify") },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun Section(title: String) {
+    Text(
+        title, color = Deck.Accent, fontSize = 19.sp, fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(top = 24.dp, bottom = 8.dp),
+    )
+}
+
+@Composable
+private fun Status(ok: Boolean, label: String) {
+    Text(
+        (if (ok) "✅ " else "❌ ") + label,
+        color = Color.White, fontSize = 16.sp,
+        modifier = Modifier.padding(vertical = 6.dp),
+    )
+}
+
+@Composable
+private fun Hint(text: String) {
+    Text(text, color = Deck.TextDim, fontSize = 14.sp, modifier = Modifier.padding(vertical = 6.dp))
+}
+
+private fun isIgnoringBattery(ctx: Context): Boolean =
+    ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
+
+@SuppressLint("BatteryLife")
+private fun requestIgnoreBattery(ctx: Context) {
+    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+        .setData(Uri.parse("package:${ctx.packageName}"))
+    runCatching { ctx.startActivity(intent) }
+        .onFailure { ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+}
