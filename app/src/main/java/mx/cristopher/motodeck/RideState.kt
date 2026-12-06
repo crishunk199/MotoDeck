@@ -25,10 +25,10 @@ data class RideNotification(
     val isCall: Boolean,
 )
 
-enum class VoiceMode(val label: String) {
-    OFF("Voz apagada"),
-    ANNOUNCE("Voz: solo quién"),
-    FULL("Voz: lee todo"),
+enum class VoiceMode(val label: String, val shortLabel: String) {
+    OFF("Voz apagada", "Voz off"),
+    ANNOUNCE("Voz: solo quién", "Solo quién"),
+    FULL("Voz: lee todo", "Lee todo"),
 }
 
 /**

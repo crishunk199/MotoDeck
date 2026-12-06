@@ -1,7 +1,8 @@
 package mx.cristopher.motodeck
 
+import android.Manifest
 import android.content.Intent
-import android.content.res.Configuration
+import android.content.pm.PackageManager
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.foundation.Image
@@ -37,7 +38,16 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,7 +56,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -62,7 +71,24 @@ fun DeckScreen(onOpenSettings: () -> Unit) {
     val notifications by RideState.notifications.collectAsState()
     val voiceMode by RideState.voiceMode.collectAsState()
     val hasAccess by RideState.hasNotificationAccess.collectAsState()
-    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    // Permiso de ubicación para el mapa (se pide una sola vez)
+    var hasLocation by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val locationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result -> hasLocation = result.values.any { it } }
+    LaunchedEffect(Unit) {
+        if (!hasLocation) {
+            locationLauncher.launch(
+                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+            )
+        }
+    }
 
     // ---- Definición de los botones ----
     val prev = Key("Anterior", Icons.Filled.SkipPrevious, Deck.Key) { MediaActions.previous(ctx) }
@@ -72,8 +98,8 @@ fun DeckScreen(onOpenSettings: () -> Unit) {
         Deck.Play, weight = 1.4f,
     ) { MediaActions.playPause(ctx) }
     val next = Key("Siguiente", Icons.Filled.SkipNext, Deck.Key) { MediaActions.next(ctx) }
-    val volDown = Key("Vol −", Icons.AutoMirrored.Filled.VolumeDown, Deck.Key) { MediaActions.volume(ctx, false) }
-    val volUp = Key("Vol +", Icons.AutoMirrored.Filled.VolumeUp, Deck.Key) { MediaActions.volume(ctx, true) }
+    val volDown = Key("Vol −", Icons.AutoMirrored.Filled.VolumeDown, Deck.Key, small = true) { MediaActions.volume(ctx, false) }
+    val volUp = Key("Vol +", Icons.AutoMirrored.Filled.VolumeUp, Deck.Key, small = true) { MediaActions.volume(ctx, true) }
     val playlists = (0..1).map { slot ->
         Key(Prefs.playlistName(ctx, slot), Icons.Filled.LibraryMusic, Deck.Playlist) {
             if (!MediaActions.playPlaylist(ctx, Prefs.playlistLink(ctx, slot))) {
@@ -81,28 +107,26 @@ fun DeckScreen(onOpenSettings: () -> Unit) {
             }
         }
     }
-    val readLast = Key("Leer último", Icons.Filled.Campaign, Deck.Accent) {
+    val readLast = Key("Leer", Icons.Filled.Campaign, Deck.Accent, small = true) {
         val s = RideState.service
         if (s == null) Toast.makeText(ctx, "Falta el permiso de notificaciones", Toast.LENGTH_SHORT).show()
         else s.readLatest()
     }
     val voice = Key(
-        voiceMode.label,
+        voiceMode.shortLabel,
         if (voiceMode == VoiceMode.OFF) Icons.Filled.VoiceOverOff else Icons.Filled.RecordVoiceOver,
         if (voiceMode == VoiceMode.OFF) Deck.Key else Deck.Voice,
+        small = true,
     ) {
         val nextMode = VoiceMode.entries[(voiceMode.ordinal + 1) % VoiceMode.entries.size]
         Prefs.setVoiceMode(ctx, nextMode)
     }
 
-    val rows: List<List<Key>> = if (landscape) listOf(
-        listOf(prev, play, next, volDown, volUp),
-        listOf(playlists[0], playlists[1], readLast, voice),
-    ) else listOf(
-        listOf(prev, play, next),
-        listOf(volDown, volUp),
-        listOf(playlists[0], playlists[1]),
-        listOf(readLast, voice),
+    // Vertical: controles grandes arriba, luego chicos, luego playlists
+    val rows: List<Pair<Float, List<Key>>> = listOf(
+        1.3f to listOf(prev, play, next),
+        1f to listOf(volDown, volUp, readLast, voice),
+        0.9f to listOf(playlists[0], playlists[1]),
     )
 
     Column(
@@ -118,12 +142,23 @@ fun DeckScreen(onOpenSettings: () -> Unit) {
             }
         }
 
+        // Mapa con tu ubicación
+        MapPanel(
+            hasLocationPermission = hasLocation,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(6.dp)
+                .clip(RoundedCornerShape(22.dp)),
+        )
+
+        // Carátula grande + canción
         NowPlayingBar(nowPlaying, onOpenSettings)
 
-        // La cuadrícula ocupa todo el espacio libre: botones lo más grandes posible
-        Column(Modifier.weight(1f).fillMaxWidth()) {
-            rows.forEach { row ->
-                Row(Modifier.weight(1f).fillMaxWidth()) {
+        // Botones
+        Column(Modifier.weight(1.15f).fillMaxWidth()) {
+            rows.forEach { (w, row) ->
+                Row(Modifier.weight(w).fillMaxWidth()) {
                     row.forEach { DeckButton(it) }
                 }
             }
@@ -139,6 +174,7 @@ data class Key(
     val icon: ImageVector,
     val color: Color,
     val weight: Float = 1f,
+    val small: Boolean = false,
     val onClick: () -> Unit,
 )
 
@@ -149,8 +185,8 @@ fun RowScope.DeckButton(key: Key) {
         modifier = Modifier
             .weight(key.weight)
             .fillMaxSize()
-            .padding(6.dp)
-            .clip(RoundedCornerShape(22.dp))
+            .padding(5.dp)
+            .clip(RoundedCornerShape(20.dp))
             .background(key.color)
             .clickable {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress) // vibra para confirmar
@@ -159,12 +195,14 @@ fun RowScope.DeckButton(key: Key) {
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(key.icon, contentDescription = key.label, tint = Color.White, modifier = Modifier.size(52.dp))
-            Spacer(Modifier.size(4.dp))
+            val iconSize: Dp = if (key.small) 34.dp else 52.dp
+            val textSize: TextUnit = if (key.small) 14.sp else 18.sp
+            Icon(key.icon, contentDescription = key.label, tint = Color.White, modifier = Modifier.size(iconSize))
+            Spacer(Modifier.size(2.dp))
             Text(
                 key.label,
                 color = Color.White,
-                fontSize = 18.sp,
+                fontSize = textSize,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
@@ -191,24 +229,25 @@ private fun NowPlayingBar(np: NowPlaying, onOpenSettings: () -> Unit) {
             Image(
                 art.asImageBitmap(), contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)),
+                modifier = Modifier.size(112.dp).clip(RoundedCornerShape(16.dp)),
             )
         } else {
             Box(
-                Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).background(Deck.Key),
+                Modifier.size(112.dp).clip(RoundedCornerShape(16.dp)).background(Deck.Key),
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Filled.MusicNote, null, tint = Deck.TextDim) }
+            ) { Icon(Icons.Filled.MusicNote, null, tint = Deck.TextDim, modifier = Modifier.size(48.dp)) }
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 np.title.ifBlank { "Nada sonando" },
-                color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 28.sp,
             )
+            Spacer(Modifier.size(4.dp))
             Text(
                 np.artist.ifBlank { "Toca Play o elige una playlist" },
-                color = Deck.TextDim, fontSize = 16.sp,
+                color = Deck.TextDim, fontSize = 18.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
