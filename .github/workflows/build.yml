@@ -2,15 +2,19 @@ name: Compilar APK
 
 on:
   push:
+    branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -22,8 +26,15 @@ jobs:
       - name: Compilar
         run: gradle assembleDebug --no-daemon --stacktrace
 
-      - name: Subir APK
-        uses: actions/upload-artifact@v4
+      - name: Renombrar APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk MotoDeck.apk
+
+      # Publica el APK en "Releases" con un link fijo de descarga
+      - name: Publicar APK
+        uses: softprops/action-gh-release@v2
         with:
-          name: MotoDeck-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          tag_name: ultima
+          name: MotoDeck (última versión)
+          body: "Compilado del commit ${{ github.sha }}. Descarga MotoDeck.apk e instálalo en tu cel."
+          files: MotoDeck.apk
+          make_latest: true

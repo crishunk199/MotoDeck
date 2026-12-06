@@ -24,9 +24,6 @@ Deck de botones grandes para usar el celular en la moto: control de Spotify
 - `SettingsScreen.kt` — ajustes.
 - `Prefs.kt` / `RideState.kt` — ajustes guardados y estado compartido.
 
-## Compilar sin Android Studio (GitHub Actions)
-1. Crea un repositorio nuevo en github.com (puede ser privado).
-2. Sube todo el contenido de la carpeta `MotoDeck` (incluida la carpeta `.github`).
-3. Pestaña **Actions** › espera a que "Compilar APK" salga en verde (3–6 min).
-4. Entra a esa ejecución › abajo en **Artifacts** descarga `MotoDeck-apk`.
-5. Descomprime el zip en el cel e instala `app-debug.apk` (permite "instalar apps desconocidas").
+## Descargar el APK
+Cada cambio en `main` se compila solo y queda aquí:
+https://github.com/crishunk199/MotoDeck/releases/latest/download/MotoDeck.apk
