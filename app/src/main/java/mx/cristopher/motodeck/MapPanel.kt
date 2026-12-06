@@ -1,5 +1,7 @@
 package mx.cristopher.motodeck
 
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -28,7 +30,6 @@ import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
-import org.osmdroid.views.overlay.TilesOverlay
 import org.osmdroid.views.overlay.mylocation.GpsMyLocationProvider
 import org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay
 import java.io.File
@@ -57,7 +58,7 @@ fun MapPanel(hasLocationPermission: Boolean, modifier: Modifier = Modifier) {
             setMultiTouchControls(true)
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
             // Mapa oscuro para que combine y no deslumbre de noche
-            overlayManager.tilesOverlay.setColorFilter(TilesOverlay.INVERTED_COLORS)
+            overlayManager.tilesOverlay.setColorFilter(darkMapFilter())
             controller.setZoom(17.0)
             controller.setCenter(HUEJUTLA)
         }
@@ -118,4 +119,19 @@ fun MapPanel(hasLocationPermission: Boolean, modifier: Modifier = Modifier) {
             Icon(Icons.Filled.MyLocation, contentDescription = "Centrar en mí")
         }
     }
+}
+
+/** Invierte los colores del mapa y les baja un poco el brillo: modo noche. */
+private fun darkMapFilter(): ColorMatrixColorFilter {
+    val invert = ColorMatrix(
+        floatArrayOf(
+            -1f, 0f, 0f, 0f, 255f,
+            0f, -1f, 0f, 0f, 255f,
+            0f, 0f, -1f, 0f, 255f,
+            0f, 0f, 0f, 1f, 0f,
+        )
+    )
+    val dim = ColorMatrix().apply { setScale(0.85f, 0.85f, 0.9f, 1f) }
+    invert.postConcat(dim)
+    return ColorMatrixColorFilter(invert)
 }
