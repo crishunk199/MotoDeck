@@ -16,6 +16,16 @@ android {
         versionName = "0.1"
     }
 
+    // Llave fija para que cada versión nueva se instale encima de la anterior
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("motodeck-debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
