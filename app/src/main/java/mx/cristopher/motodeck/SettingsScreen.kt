@@ -91,8 +91,13 @@ fun SettingsScreen(onBack: () -> Unit) {
         val mapState by OfflineMap.state.collectAsState()
         Hint(
             "Descarga el mapa de Huejutla y la Huasteca para que se vea aunque no tengas datos. " +
-                "El GPS funciona sin internet. Hazlo con WiFi: son unos 8,000 pedacitos de mapa (~100 MB)."
+                "El GPS funciona sin internet. Mejor con WiFi. Repítelo cada mes para tener calles al día."
         )
+        val mapLight by OfflineMap.lightStyle.collectAsState()
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Mapa claro (mejor con sol)", color = Color.White, fontSize = 17.sp, modifier = Modifier.weight(1f))
+            Switch(checked = mapLight, onCheckedChange = { Prefs.setMapLight(ctx, it) })
+        }
         when (val st = mapState) {
             is OfflineMap.State.Downloading -> {
                 val frac = if (st.total > 0) st.done.toFloat() / st.total else 0f

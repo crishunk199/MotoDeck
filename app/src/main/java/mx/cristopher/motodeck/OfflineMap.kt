@@ -2,97 +2,103 @@ package mx.cristopher.motodeck
 
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
-import org.osmdroid.config.Configuration
-import org.osmdroid.tileprovider.cachemanager.CacheManager
-import org.osmdroid.tileprovider.modules.SqlTileWriter
-import org.osmdroid.tileprovider.tilesource.XYTileSource
-import org.osmdroid.util.BoundingBox
-import java.io.File
+import org.maplibre.android.MapLibre
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.offline.OfflineManager
+import org.maplibre.android.offline.OfflineRegion
+import org.maplibre.android.offline.OfflineRegionError
+import org.maplibre.android.offline.OfflineRegionStatus
+import org.maplibre.android.offline.OfflineTilePyramidRegionDefinition
 
 /**
- * Configuración del mapa y descarga para usarlo sin datos.
- *
- * Los servidores principales de OpenStreetMap no permiten descargas masivas,
- * así que usamos los mapas de CARTO (mismos datos de OpenStreetMap, estilo oscuro).
+ * Estilos del mapa (OpenFreeMap: gratis, sin clave) y descarga de la región
+ * para que el mapa se vea aunque no haya datos.
  */
 object OfflineMap {
 
-    val TILE_SOURCE = XYTileSource(
-        "CartoDark", 0, 19, 256, ".png",
-        arrayOf(
-            "https://a.basemaps.cartocdn.com/dark_all/",
-            "https://b.basemaps.cartocdn.com/dark_all/",
-            "https://c.basemaps.cartocdn.com/dark_all/",
-            "https://d.basemaps.cartocdn.com/dark_all/",
-        ),
-        "© OpenStreetMap · © CARTO",
-    )
+    private const val STYLE_DARK = "https://tiles.openfreemap.org/styles/dark"
+    private const val STYLE_LIGHT = "https://tiles.openfreemap.org/styles/liberty"
 
-    /** Zonas a descargar: la región a poco detalle y la ciudad a mucho detalle. */
-    private data class Area(val name: String, val box: BoundingBox, val zMin: Int, val zMax: Int)
+    /** false = oscuro (noche), true = claro (mejor con sol). */
+    val lightStyle = MutableStateFlow(false)
+
+    fun styleUrl(light: Boolean) = if (light) STYLE_LIGHT else STYLE_DARK
+
+    private data class Area(val name: String, val bounds: LatLngBounds, val zMin: Double, val zMax: Double)
 
     private val AREAS = listOf(
         // Huasteca: Huejutla, Chiconamel, Jaltocán, San Felipe Orizatlán y alrededores
-        Area("Región Huasteca", BoundingBox(21.45, -98.10, 20.90, -98.75), 8, 15),
-        // Huejutla ciudad con detalle de calles
-        Area("Huejutla", BoundingBox(21.20, -98.36, 21.08, -98.50), 10, 17),
+        Area("Región Huasteca", LatLngBounds.from(21.45, -98.10, 20.90, -98.75), 8.0, 14.0),
+        // Huejutla ciudad con todo el detalle de calles
+        Area("Huejutla", LatLngBounds.from(21.20, -98.36, 21.08, -98.50), 10.0, 16.0),
     )
 
     sealed class State {
         data object Idle : State()
-        data class Downloading(val area: String, val done: Int, val total: Int) : State()
+        data class Downloading(val area: String, val done: Long, val total: Long) : State()
         data class Finished(val errors: Int) : State()
     }
 
     val state = MutableStateFlow<State>(State.Idle)
 
-    private var configured = false
-
-    /** Hay que llamarlo antes de crear cualquier mapa. */
-    fun configure(ctx: Context) {
-        if (configured) return
-        configured = true
-        Configuration.getInstance().apply {
-            userAgentValue = ctx.packageName
-            osmdroidBasePath = File(ctx.filesDir, "osmdroid")
-            osmdroidTileCache = File(ctx.filesDir, "osmdroid/tiles")
-            // Guardar hasta 1 GB y no tirar los mapas descargados aunque "caduquen"
-            tileFileSystemCacheMaxBytes = 1024L * 1024 * 1024
-            tileFileSystemCacheTrimBytes = 900L * 1024 * 1024
-            expirationOverrideDuration = 1000L * 60 * 60 * 24 * 365
-        }
-    }
-
-    fun isDownloading() = state.value is State.Downloading
-
     fun downloadRegion(ctx: Context) {
-        if (isDownloading()) return
-        configure(ctx)
-        downloadArea(ctx.applicationContext, 0, 0)
+        if (state.value is State.Downloading) return
+        val app = ctx.applicationContext
+        MapLibre.getInstance(app)
+        // Se bajan los dos estilos (oscuro y claro); las calles se comparten, así que el segundo es rápido
+        val jobs = listOf(false, true).flatMap { light -> AREAS.map { light to it } }
+        next(app, jobs, 0, 0)
     }
 
-    private fun downloadArea(ctx: Context, index: Int, errorsSoFar: Int) {
-        if (index >= AREAS.size) {
-            state.value = State.Finished(errorsSoFar)
+    private fun next(ctx: Context, jobs: List<Pair<Boolean, Area>>, index: Int, errors: Int) {
+        if (index >= jobs.size) {
+            state.value = State.Finished(errors)
             return
         }
-        val area = AREAS[index]
-        val manager = CacheManager(TILE_SOURCE, SqlTileWriter(), area.zMin, area.zMax)
-        var total = 0
-        state.value = State.Downloading(area.name, 0, 0)
+        val (light, area) = jobs[index]
+        val label = "${area.name} (${if (light) "claro" else "oscuro"})"
+        state.value = State.Downloading(label, 0, 0)
 
-        manager.downloadAreaAsyncNoUI(ctx, area.box, area.zMin, area.zMax,
-            object : CacheManager.CacheManagerCallback {
-                override fun onTaskComplete() = downloadArea(ctx, index + 1, errorsSoFar)
-                override fun onTaskFailed(errors: Int) = downloadArea(ctx, index + 1, errorsSoFar + errors)
-                override fun updateProgress(progress: Int, currentZoomLevel: Int, zoomMin: Int, zoomMax: Int) {
-                    state.value = State.Downloading(area.name, progress, total)
+        val definition = OfflineTilePyramidRegionDefinition(
+            styleUrl(light), area.bounds, area.zMin, area.zMax,
+            ctx.resources.displayMetrics.density,
+        )
+        OfflineManager.getInstance(ctx).createOfflineRegion(
+            definition,
+            label.toByteArray(),
+            object : OfflineManager.CreateOfflineRegionCallback {
+                override fun onCreate(offlineRegion: OfflineRegion) {
+                    var finished = false
+                    offlineRegion.setObserver(object : OfflineRegion.OfflineRegionObserver {
+                        override fun onStatusChanged(status: OfflineRegionStatus) {
+                            if (finished) return
+                            state.value = State.Downloading(
+                                label, status.completedResourceCount, status.requiredResourceCount,
+                            )
+                            if (status.isComplete) {
+                                finished = true
+                                offlineRegion.setDownloadState(OfflineRegion.STATE_INACTIVE)
+                                next(ctx, jobs, index + 1, errors)
+                            }
+                        }
+
+                        // Errores pasajeros: MapLibre reintenta solo
+                        override fun onError(error: OfflineRegionError) {}
+
+                        override fun mapboxTileCountLimitExceeded(limit: Long) {
+                            if (finished) return
+                            finished = true
+                            offlineRegion.setDownloadState(OfflineRegion.STATE_INACTIVE)
+                            next(ctx, jobs, index + 1, errors + 1)
+                        }
+                    })
+                    offlineRegion.setDownloadState(OfflineRegion.STATE_ACTIVE)
                 }
-                override fun downloadStarted() {}
-                override fun setPossibleTilesInArea(total2: Int) {
-                    total = total2
-                    state.value = State.Downloading(area.name, 0, total)
+
+                override fun onError(error: String) {
+                    next(ctx, jobs, index + 1, errors + 1)
                 }
-            })
+            },
+        )
     }
 }

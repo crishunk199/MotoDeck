@@ -6,14 +6,16 @@ plugins {
 
 android {
     namespace = "mx.cristopher.motodeck"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "mx.cristopher.motodeck"
         minSdk = 26
         targetSdk = 34
         versionCode = 1
-        versionName = "0.1"
+        versionName = "0.2"
+        // Solo procesadores de 64 bits (tu Oppo A60): APK más ligero
+        ndk { abiFilters += "arm64-v8a" }
     }
 
     // Llave fija para que cada versión nueva se instale encima de la anterior
@@ -35,11 +37,14 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
     buildFeatures {
         compose = true
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
 }
 
@@ -53,6 +58,6 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.5")
-    // Mapa (OpenStreetMap, sin clave de API)
-    implementation("org.osmdroid:osmdroid-android:6.1.20")
+    // Mapa: MapLibre + OpenFreeMap (gratis, sin clave, con descarga sin datos)
+    implementation("org.maplibre.gl:android-sdk:13.7.1")
 }

@@ -56,6 +56,13 @@ object Prefs {
     fun isAllowed(ctx: Context, pkg: String): Boolean =
         allowAll(ctx) || pkg in enabledApps(ctx)
 
+    // --- Mapa ---
+    fun mapLight(ctx: Context) = sp(ctx).getBoolean("map_light", false)
+    fun setMapLight(ctx: Context, v: Boolean) {
+        sp(ctx).edit().putBoolean("map_light", v).apply()
+        OfflineMap.lightStyle.value = v
+    }
+
     // --- Playlists (2 botones) ---
     fun playlistName(ctx: Context, slot: Int): String =
         sp(ctx).getString("pl_name_$slot", null) ?: "Playlist ${slot + 1}"
