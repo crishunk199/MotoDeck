@@ -83,11 +83,18 @@ fun MapPanel(hasLocationPermission: Boolean, modifier: Modifier = Modifier) {
     var lastFix by remember { mutableStateOf<Location?>(null) }
     var gpsEnabled by remember { mutableStateOf(true) }
     var following by remember { mutableStateOf(true) }
+    var lastGestureMs by remember { mutableLongStateOf(0L) }
     var updates by remember { mutableIntStateOf(0) }
     var satsUsed by remember { mutableIntStateOf(0) }
     var satsSeen by remember { mutableIntStateOf(0) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { delay(1000); nowMs = System.currentTimeMillis() } }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000)
+            nowMs = System.currentTimeMillis()
+            if (!following && nowMs - lastGestureMs > 8_000) following = true
+        }
+    }
     val precise = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) ==
         PackageManager.PERMISSION_GRANTED
 
@@ -98,7 +105,10 @@ fun MapPanel(hasLocationPermission: Boolean, modifier: Modifier = Modifier) {
             m.cameraPosition = CameraPosition.Builder().target(HUEJUTLA).zoom(15.0).build()
             // Si mueves el mapa con el dedo, deja de seguirte
             m.addOnCameraMoveStartedListener { reason ->
-                if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) following = false
+                if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
+                    following = false
+                    lastGestureMs = System.currentTimeMillis()
+                }
             }
             map = m
         }
@@ -150,9 +160,23 @@ fun MapPanel(hasLocationPermission: Boolean, modifier: Modifier = Modifier) {
                 val lc = m.locationComponent
                 if (lc.isLocationComponentActivated) lc.forceLocationUpdate(location)
                 if (following) {
-                    m.animateCamera(
-                        CameraUpdateFactory.newLatLng(LatLng(location.latitude, location.longitude)), 900,
-                    )
+                    val speedKmh = if (location.hasSpeed()) location.speed * 3.6f else 0f
+                    // Más rápido = más lejos, para ver lo que viene
+                    val zoom = when {
+                        speedKmh > 70 -> 15.0
+                        speedKmh > 35 -> 16.0
+                        else -> 17.0
+                    }
+                    // Gira el mapa hacia donde vas (solo en movimiento, para que no baile parado)
+                    val bearing = if (location.hasBearing() && speedKmh > 6) location.bearing.toDouble()
+                    else m.cameraPosition.bearing
+                    val camera = CameraPosition.Builder()
+                        .target(LatLng(location.latitude, location.longitude))
+                        .zoom(zoom)
+                        .bearing(bearing)
+                        .tilt(if (speedKmh > 6) 40.0 else 0.0)
+                        .build()
+                    m.animateCamera(CameraUpdateFactory.newCameraPosition(camera), 950)
                 }
             }
             override fun onProviderEnabled(provider: String) {
