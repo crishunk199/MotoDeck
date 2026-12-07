@@ -1,6 +1,22 @@
 package mx.cristopher.motodeck
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Bundle
+import android.os.Looper
+import android.os.SystemClock
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -56,6 +72,10 @@ fun MapPanel(hasLocationPermission: Boolean, modifier: Modifier = Modifier) {
     }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
+    var lastFix by remember { mutableStateOf<Location?>(null) }
+    var gpsEnabled by remember { mutableStateOf(true) }
+    val precise = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) ==
+        PackageManager.PERMISSION_GRANTED
 
     LaunchedEffect(Unit) {
         mapView.getMapAsync { m ->
@@ -81,13 +101,52 @@ fun MapPanel(hasLocationPermission: Boolean, modifier: Modifier = Modifier) {
         val lc = m.locationComponent
         lc.activateLocationComponent(
             LocationComponentActivationOptions.builder(ctx, s)
-                .useDefaultLocationEngine(true)
+                .useDefaultLocationEngine(false) // nosotros le pasamos el GPS directo
                 .build()
         )
         lc.isLocationComponentEnabled = true
+        lastFix?.let { lc.forceLocationUpdate(it) }
         lc.cameraMode = CameraMode.TRACKING_GPS
         lc.renderMode = RenderMode.GPS
         lc.zoomWhileTracking(16.0)
+    }
+
+    // ---- GPS directo del teléfono, cada segundo ----
+    DisposableEffect(hasLocationPermission) {
+        if (!hasLocationPermission) return@DisposableEffect onDispose {}
+        val lm = ctx.getSystemService(LocationManager::class.java)
+        gpsEnabled = lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
+        var lastGpsTime = 0L
+
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) {
+                val isGps = location.provider == LocationManager.GPS_PROVIDER
+                if (isGps) lastGpsTime = SystemClock.elapsedRealtime()
+                // Si hay GPS reciente, ignoramos la ubicación aproximada de la red
+                else if (SystemClock.elapsedRealtime() - lastGpsTime < 10_000) return
+                lastFix = location
+                val lc = map?.locationComponent
+                if (lc != null && lc.isLocationComponentActivated) lc.forceLocationUpdate(location)
+            }
+            override fun onProviderEnabled(provider: String) {
+                if (provider == LocationManager.GPS_PROVIDER) gpsEnabled = true
+            }
+            override fun onProviderDisabled(provider: String) {
+                if (provider == LocationManager.GPS_PROVIDER) gpsEnabled = false
+            }
+            @Deprecated("Deprecated in Java")
+            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+        }
+
+        runCatching {
+            (lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                ?: lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER))?.let { lastFix = it }
+            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, listener, Looper.getMainLooper())
+            if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 3000L, 0f, listener, Looper.getMainLooper())
+            }
+        }
+        onDispose { lm.removeUpdates(listener) }
     }
 
     DisposableEffect(lifecycle) {
@@ -111,6 +170,32 @@ fun MapPanel(hasLocationPermission: Boolean, modifier: Modifier = Modifier) {
 
     Box(modifier) {
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
+
+        // Indicador de GPS: precisión y velocidad
+        val fix = lastFix
+        val (statusText, statusColor) = when {
+            !hasLocationPermission -> "Sin permiso de ubicación" to Deck.Danger
+            !gpsEnabled -> "Prende la ubicación del cel" to Deck.Danger
+            !precise -> "Activa 'ubicación precisa'" to Deck.Accent
+            fix == null -> "Buscando GPS…" to Deck.Accent
+            fix.provider != LocationManager.GPS_PROVIDER -> "Ubicación aproximada, buscando GPS…" to Deck.Accent
+            else -> {
+                val kmh = if (fix.hasSpeed()) (fix.speed * 3.6f).roundToInt() else 0
+                "GPS ±${fix.accuracy.roundToInt()} m · $kmh km/h" to Deck.Play
+            }
+        }
+        Text(
+            statusText,
+            color = Color.White,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(10.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(statusColor.copy(alpha = 0.85f))
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+        )
 
         FloatingActionButton(
             onClick = {
