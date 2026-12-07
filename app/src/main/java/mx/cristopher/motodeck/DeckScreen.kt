@@ -101,7 +101,7 @@ fun DeckScreen(onOpenSettings: () -> Unit) {
     val volDown = Key("Vol −", Icons.AutoMirrored.Filled.VolumeDown, Deck.Key, small = true) { MediaActions.volume(ctx, false) }
     val volUp = Key("Vol +", Icons.AutoMirrored.Filled.VolumeUp, Deck.Key, small = true) { MediaActions.volume(ctx, true) }
     val playlists = (0..1).map { slot ->
-        Key(Prefs.playlistName(ctx, slot), Icons.Filled.LibraryMusic, Deck.Playlist) {
+        Key(Prefs.playlistName(ctx, slot), Icons.Filled.LibraryMusic, Deck.Playlist, small = true) {
             if (!MediaActions.playPlaylist(ctx, Prefs.playlistLink(ctx, slot))) {
                 Toast.makeText(ctx, "Pon el link de la playlist en Ajustes", Toast.LENGTH_SHORT).show()
             }
