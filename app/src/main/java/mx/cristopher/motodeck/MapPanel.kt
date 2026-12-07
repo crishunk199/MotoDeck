@@ -1,7 +1,5 @@
 package mx.cristopher.motodeck
 
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -25,14 +23,12 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import org.osmdroid.config.Configuration
-import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
+import org.osmdroid.views.overlay.CopyrightOverlay
 import org.osmdroid.views.overlay.mylocation.GpsMyLocationProvider
 import org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay
-import java.io.File
 
 /** Centro de Huejutla de Reyes, por si todavía no hay señal de GPS. */
 private val HUEJUTLA = GeoPoint(21.1406, -98.4194)
@@ -48,17 +44,12 @@ fun MapPanel(hasLocationPermission: Boolean, modifier: Modifier = Modifier) {
     val hasPermission by rememberUpdatedState(hasLocationPermission)
 
     val mapView = remember {
-        Configuration.getInstance().apply {
-            userAgentValue = ctx.packageName
-            osmdroidBasePath = File(ctx.filesDir, "osmdroid")
-            osmdroidTileCache = File(ctx.cacheDir, "osmdroid/tiles")
-        }
+        OfflineMap.configure(ctx)
         MapView(ctx).apply {
-            setTileSource(TileSourceFactory.MAPNIK)
+            setTileSource(OfflineMap.TILE_SOURCE)
             setMultiTouchControls(true)
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
-            // Mapa oscuro para que combine y no deslumbre de noche
-            overlayManager.tilesOverlay.setColorFilter(darkMapFilter())
+            overlays.add(CopyrightOverlay(ctx))
             controller.setZoom(17.0)
             controller.setCenter(HUEJUTLA)
         }
@@ -121,17 +112,3 @@ fun MapPanel(hasLocationPermission: Boolean, modifier: Modifier = Modifier) {
     }
 }
 
-/** Invierte los colores del mapa y les baja un poco el brillo: modo noche. */
-private fun darkMapFilter(): ColorMatrixColorFilter {
-    val invert = ColorMatrix(
-        floatArrayOf(
-            -1f, 0f, 0f, 0f, 255f,
-            0f, -1f, 0f, 0f, 255f,
-            0f, 0f, -1f, 0f, 255f,
-            0f, 0f, 0f, 1f, 0f,
-        )
-    )
-    val dim = ColorMatrix().apply { setScale(0.85f, 0.85f, 0.9f, 1f) }
-    invert.postConcat(dim)
-    return ColorMatrixColorFilter(invert)
-}

@@ -26,6 +26,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
@@ -84,6 +85,39 @@ fun SettingsScreen(onBack: () -> Unit) {
                 "segundo plano\". Y en la vista de apps recientes, baja la tarjeta de MotoDeck para " +
                 "ponerle el candadito. Si no, ColorOS puede cerrarla mientras manejas."
         )
+
+        // ---------- Mapa sin datos ----------
+        Section("Mapa sin datos")
+        val mapState by OfflineMap.state.collectAsState()
+        Hint(
+            "Descarga el mapa de Huejutla y la Huasteca para que se vea aunque no tengas datos. " +
+                "El GPS funciona sin internet. Hazlo con WiFi: son unos 8,000 pedacitos de mapa (~100 MB)."
+        )
+        when (val st = mapState) {
+            is OfflineMap.State.Downloading -> {
+                val frac = if (st.total > 0) st.done.toFloat() / st.total else 0f
+                Text(
+                    "Descargando ${st.area}: ${st.done} de ${st.total}",
+                    color = Color.White, fontSize = 16.sp,
+                )
+                LinearProgressIndicator(
+                    progress = { frac },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                )
+            }
+            is OfflineMap.State.Finished -> Status(
+                st.errors == 0,
+                if (st.errors == 0) "Mapa descargado. Ya funciona sin datos."
+                else "Terminó con ${st.errors} pedazos fallidos. Vuelve a intentarlo con WiFi.",
+            )
+            OfflineMap.State.Idle -> {}
+        }
+        Button(
+            onClick = { OfflineMap.downloadRegion(ctx) },
+            enabled = mapState !is OfflineMap.State.Downloading,
+            colors = ButtonDefaults.buttonColors(containerColor = Deck.Playlist),
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Descargar mapa de mi región") }
 
         // ---------- Voz ----------
         Section("Voz")
