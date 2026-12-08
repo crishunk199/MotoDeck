@@ -52,5 +52,6 @@ object RideState {
         initialized = true
         voiceMode.value = Prefs.voiceMode(context)
         OfflineMap.lightStyle.value = Prefs.mapLight(context)
+        Deck.retro = Prefs.retro(context)
     }
 }

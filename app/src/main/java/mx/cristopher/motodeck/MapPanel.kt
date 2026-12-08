@@ -1,6 +1,11 @@
 package mx.cristopher.motodeck
 
 import android.Manifest
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
+import android.view.TextureView
+import android.view.View
+import android.view.ViewGroup
 import android.annotation.SuppressLint
 import android.content.pm.PackageManager
 import android.location.GnssStatus
@@ -115,10 +120,23 @@ fun MapPanel(hasLocationPermission: Boolean, modifier: Modifier = Modifier) {
     }
 
     // Carga el estilo (oscuro o claro)
-    LaunchedEffect(map, light) {
+    val retro = Deck.retro
+    LaunchedEffect(map, light, retro) {
         val m = map ?: return@LaunchedEffect
         style = null
-        m.setStyle(Style.Builder().fromUri(OfflineMap.styleUrl(light))) { s -> style = s }
+        m.setStyle(Style.Builder().fromUri(OfflineMap.styleUrl(light && !retro))) { s -> style = s }
+    }
+
+    // Mapa en verde fósforo (modo retro): filtro sobre la superficie donde se dibuja
+    LaunchedEffect(map, retro) {
+        if (map == null) return@LaunchedEffect
+        val texture = findTextureView(mapView) ?: return@LaunchedEffect
+        if (retro) {
+            val paint = Paint().apply { colorFilter = ColorMatrixColorFilter(GREEN_PHOSPHOR) }
+            texture.setLayerType(View.LAYER_TYPE_HARDWARE, paint)
+        } else {
+            texture.setLayerType(View.LAYER_TYPE_NONE, null)
+        }
     }
 
     // Punto con tu ubicación (GPS, funciona sin datos)
@@ -257,14 +275,15 @@ fun MapPanel(hasLocationPermission: Boolean, modifier: Modifier = Modifier) {
         }
         Text(
             statusText,
-            color = Color.White,
+            color = if (Deck.retro) statusColor else Color.White,
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(10.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(statusColor.copy(alpha = 0.85f))
+                .clip(RoundedCornerShape(if (Deck.retro) 4.dp else 12.dp))
+                .background(if (Deck.retro) Deck.Background.copy(alpha = 0.85f) else statusColor.copy(alpha = 0.85f))
+                .deckBorder(RoundedCornerShape(4.dp))
                 .padding(horizontal = 10.dp, vertical = 6.dp),
         )
 
@@ -282,4 +301,18 @@ fun MapPanel(hasLocationPermission: Boolean, modifier: Modifier = Modifier) {
             Icon(Icons.Filled.MyLocation, contentDescription = "Centrar en mí")
         }
     }
+}
+
+/** Convierte el mapa a tonos de verde según su brillo (calles brillantes, fondo negro). */
+private val GREEN_PHOSPHOR = floatArrayOf(
+    0.04f, 0.08f, 0.02f, 0f, 0f,
+    0.45f, 0.90f, 0.18f, 0f, 8f,
+    0.12f, 0.25f, 0.05f, 0f, 0f,
+    0f, 0f, 0f, 1f, 0f,
+)
+
+private fun findTextureView(v: View): TextureView? {
+    if (v is TextureView) return v
+    if (v is ViewGroup) for (i in 0 until v.childCount) findTextureView(v.getChildAt(i))?.let { return it }
+    return null
 }

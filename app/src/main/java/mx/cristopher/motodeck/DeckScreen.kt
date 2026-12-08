@@ -1,6 +1,11 @@
 package mx.cristopher.motodeck
 
 import android.Manifest
+import android.os.BatteryManager
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.delay
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Settings
@@ -142,6 +147,8 @@ fun DeckScreen(onOpenSettings: () -> Unit) {
             }
         }
 
+        if (Deck.retro) RetroHeader()
+
         // Mapa con tu ubicación
         MapPanel(
             hasLocationPermission = hasLocation,
@@ -149,7 +156,8 @@ fun DeckScreen(onOpenSettings: () -> Unit) {
                 .weight(1f)
                 .fillMaxWidth()
                 .padding(6.dp)
-                .clip(RoundedCornerShape(22.dp)),
+                .clip(RoundedCornerShape(Deck.radius))
+                .deckBorder(RoundedCornerShape(Deck.radius)),
         )
 
         // Carátula grande + canción
@@ -186,8 +194,9 @@ fun RowScope.DeckButton(key: Key) {
             .weight(key.weight)
             .fillMaxSize()
             .padding(5.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(Deck.radius))
             .background(key.color)
+            .deckBorder(RoundedCornerShape(Deck.radius))
             .clickable {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress) // vibra para confirmar
                 key.onClick()
@@ -197,11 +206,12 @@ fun RowScope.DeckButton(key: Key) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             val iconSize: Dp = if (key.small) 34.dp else 52.dp
             val textSize: TextUnit = if (key.small) 14.sp else 18.sp
-            Icon(key.icon, contentDescription = key.label, tint = Color.White, modifier = Modifier.size(iconSize))
+            val content = Deck.onKey(key.color)
+            Icon(key.icon, contentDescription = key.label, tint = content, modifier = Modifier.size(iconSize))
             Spacer(Modifier.size(2.dp))
             Text(
-                key.label,
-                color = Color.White,
+                if (Deck.retro) key.label.uppercase() else key.label,
+                color = content,
                 fontSize = textSize,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
@@ -219,8 +229,9 @@ private fun NowPlayingBar(np: NowPlaying, onOpenSettings: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .padding(6.dp)
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(Deck.radius))
             .background(Deck.Card)
+            .deckBorder(RoundedCornerShape(Deck.radius))
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -229,7 +240,8 @@ private fun NowPlayingBar(np: NowPlaying, onOpenSettings: () -> Unit) {
             Image(
                 art.asImageBitmap(), contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.size(112.dp).clip(RoundedCornerShape(16.dp)),
+                colorFilter = Deck.artFilter,
+                modifier = Modifier.size(112.dp).clip(RoundedCornerShape(Deck.radius)).deckBorder(RoundedCornerShape(Deck.radius)),
             )
         } else {
             Box(
@@ -240,13 +252,13 @@ private fun NowPlayingBar(np: NowPlaying, onOpenSettings: () -> Unit) {
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                np.title.ifBlank { "Nada sonando" },
-                color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold,
+                np.title.ifBlank { "Nada sonando" }.let { if (Deck.retro) it.uppercase() else it },
+                color = Deck.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 28.sp,
             )
             Spacer(Modifier.size(4.dp))
             Text(
-                np.artist.ifBlank { "Toca Play o elige una playlist" },
+                (if (Deck.retro) "> " else "") + np.artist.ifBlank { "Toca Play o elige una playlist" },
                 color = Deck.TextDim, fontSize = 18.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
@@ -264,8 +276,9 @@ private fun LastNotificationBar(n: RideNotification?) {
         Modifier
             .fillMaxWidth()
             .padding(6.dp)
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(Deck.radius))
             .background(Deck.Card)
+            .deckBorder(RoundedCornerShape(Deck.radius))
             .clickable(enabled = n != null) { RideState.service?.readLatest() }
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -275,8 +288,8 @@ private fun LastNotificationBar(n: RideNotification?) {
         } else {
             Column(Modifier.weight(1f)) {
                 Text(
-                    "${n.appLabel} · ${n.title}",
-                    color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                    (if (Deck.retro) "> " else "") + "${n.appLabel} · ${n.title}",
+                    color = Deck.Text, fontSize = 17.sp, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Text(
@@ -304,6 +317,27 @@ private fun PermissionBanner(onClick: () -> Unit) {
             "Falta el permiso de notificaciones. Toca aquí, busca MotoDeck y actívalo.",
             color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
         )
+    }
+}
+
+/** Barra de arriba en modo retro: nombre, hora y batería. */
+@Composable
+private fun RetroHeader() {
+    val ctx = LocalContext.current
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { delay(15_000); now = System.currentTimeMillis() } }
+    val battery = remember(now) {
+        ctx.getSystemService(BatteryManager::class.java)
+            .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+    }
+    val time = remember(now) { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now)) }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("> MOTODECK v0.3", color = Deck.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f))
+        Text("$time  BAT $battery%", color = Deck.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
     }
 }
 

@@ -63,8 +63,16 @@ fun SettingsScreen(onBack: () -> Unit) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "Regresar", tint = Color.White)
             }
-            Text("Ajustes", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Text("Ajustes", color = Deck.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
         }
+
+        // ---------- Estilo ----------
+        Section("Estilo")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Terminal retro (verde fósforo)", color = Deck.Text, fontSize = 17.sp, modifier = Modifier.weight(1f))
+            Switch(checked = Deck.retro, onCheckedChange = { Prefs.setRetro(ctx, it) })
+        }
+        Hint("Letra de máquina, líneas de monitor viejo, y el mapa y la carátula en verde.")
 
         // ---------- Permisos ----------
         Section("Permisos")
@@ -95,7 +103,7 @@ fun SettingsScreen(onBack: () -> Unit) {
         )
         val mapLight by OfflineMap.lightStyle.collectAsState()
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Mapa claro (mejor con sol)", color = Color.White, fontSize = 17.sp, modifier = Modifier.weight(1f))
+            Text("Mapa claro (mejor con sol)", color = Deck.Text, fontSize = 17.sp, modifier = Modifier.weight(1f))
             Switch(checked = mapLight, onCheckedChange = { Prefs.setMapLight(ctx, it) })
         }
         when (val st = mapState) {
@@ -103,7 +111,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 val frac = if (st.total > 0) st.done.toFloat() / st.total else 0f
                 Text(
                     "Descargando ${st.area}: ${st.done} de ${st.total}",
-                    color = Color.White, fontSize = 16.sp,
+                    color = Deck.Text, fontSize = 16.sp,
                 )
                 LinearProgressIndicator(
                     progress = { frac },
@@ -132,7 +140,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 RadioButton(selected = voiceMode == mode, onClick = { Prefs.setVoiceMode(ctx, mode) })
-                Text(mode.label, color = Color.White, fontSize = 17.sp)
+                Text(mode.label, color = Deck.Text, fontSize = 17.sp)
             }
         }
         Button(
@@ -150,7 +158,7 @@ fun SettingsScreen(onBack: () -> Unit) {
         Section("¿De qué apps te aviso?")
         var allowAll by remember { mutableStateOf(Prefs.allowAll(ctx)) }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Todas las apps", color = Color.White, fontSize = 17.sp, modifier = Modifier.weight(1f))
+            Text("Todas las apps", color = Deck.Text, fontSize = 17.sp, modifier = Modifier.weight(1f))
             Switch(checked = allowAll, onCheckedChange = { allowAll = it; Prefs.setAllowAll(ctx, it) })
         }
         if (!allowAll) {
@@ -165,7 +173,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     Checkbox(checked = checked, onCheckedChange = {
                         checked = it; Prefs.setAppEnabled(ctx, pkg, it)
                     })
-                    Text(name, color = Color.White, fontSize = 17.sp)
+                    Text(name, color = Deck.Text, fontSize = 17.sp)
                 }
             }
         }
@@ -218,7 +226,7 @@ private fun Section(title: String) {
 private fun Status(ok: Boolean, label: String) {
     Text(
         (if (ok) "✅ " else "❌ ") + label,
-        color = Color.White, fontSize = 16.sp,
+        color = Deck.Text, fontSize = 16.sp,
         modifier = Modifier.padding(vertical = 6.dp),
     )
 }

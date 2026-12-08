@@ -63,6 +63,13 @@ object Prefs {
         OfflineMap.lightStyle.value = v
     }
 
+    // --- Estilo ---
+    fun retro(ctx: Context) = sp(ctx).getBoolean("retro", false)
+    fun setRetro(ctx: Context, v: Boolean) {
+        sp(ctx).edit().putBoolean("retro", v).apply()
+        Deck.retro = v
+    }
+
     // --- Playlists (2 botones) ---
     fun playlistName(ctx: Context, slot: Int): String =
         sp(ctx).getString("pl_name_$slot", null) ?: "Playlist ${slot + 1}"
