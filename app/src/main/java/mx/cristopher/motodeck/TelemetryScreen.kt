@@ -180,6 +180,16 @@ private fun LiveTab() {
                     else -> "Calibrado. Se recalibra solo cada vez que te detienes."
                 }
                 Text(status, color = if (calibrated) Deck.TextDim else Deck.Accent, fontSize = 14.sp, textAlign = TextAlign.Center)
+                val vib by LeanMeter.vibration.collectAsState()
+                val (vibTxt, vibColor) = when {
+                    vib < 1f -> "Vibración baja" to Deck.TextDim
+                    vib < 3f -> "Vibración media: filtro reforzado" to Deck.Accent
+                    else -> "Vibración alta: filtro al máximo. Un amortiguador ayudaría" to Deck.Danger
+                }
+                Text(
+                    String.format(Locale.US, "%s (%.1f m/s²)", vibTxt, vib),
+                    color = vibColor, fontSize = 14.sp, textAlign = TextAlign.Center,
+                )
                 SmallButton("Calibrar ahora (moto derecha)") { LeanMeter.calibrateNow() }
             }
         }

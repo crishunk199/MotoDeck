@@ -38,6 +38,8 @@ object LeanMeter : SensorEventListener {
     val maxBrakeG = MutableStateFlow(0f)
     val maxAccelG = MutableStateFlow(0f)
     val calibrated = MutableStateFlow(false)
+    /** Vibración medida (m/s² RMS). <1 baja, 1–3 media, >3 alta. */
+    val vibration = MutableStateFlow(0f)
     val available = MutableStateFlow(true)
 
     private val owners = mutableSetOf<String>()
@@ -48,6 +50,15 @@ object LeanMeter : SensorEventListener {
     private val gravAvg = FloatArray(3)
     private var stillSince = 0L
     private var smoothLean = 0f
+    private var omegaF = 0f        // giro filtrado
+    private var slowLean = 0f      // inclinación muy suavizada, solo para récords
+    private var accMagF = 9.81f    // magnitud promedio del acelerómetro
+    private var vibVar = 0f        // varianza de la vibración
+    private var lastAccNs = 0L
+    private var lastGyroNs = 0L
+
+    /** Filtro de primer orden por tiempo: igual de suave a cualquier frecuencia de muestreo. */
+    private fun alpha(dtS: Float, tauS: Float) = 1f - kotlin.math.exp(-dtS / tauS)
     private var lastSpeed = -1f
     private var lastSpeedTime = 0L
     private var smoothLong = 0f
@@ -61,8 +72,9 @@ object LeanMeter : SensorEventListener {
         val gyro = m.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
         val acc = m.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         available.value = gyro != null && acc != null
-        gyro?.let { m.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
-        acc?.let { m.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
+        // Muestreo rápido (~200 Hz): la vibración del motor se promedia en vez de "colarse"
+        gyro?.let { m.registerListener(this, it, SensorManager.SENSOR_DELAY_FASTEST) }
+        acc?.let { m.registerListener(this, it, SensorManager.SENSOR_DELAY_FASTEST) }
     }
 
     fun stop(owner: String) {
@@ -90,7 +102,17 @@ object LeanMeter : SensorEventListener {
         when (e.sensor.type) {
             Sensor.TYPE_ACCELEROMETER -> {
                 // Promedio lento de la gravedad
-                for (i in 0..2) gravAvg[i] = gravAvg[i] * 0.95f + e.values[i] * 0.05f
+                val dt = if (lastAccNs == 0L) 0.005f else ((e.timestamp - lastAccNs) / 1e9f).coerceIn(0.0005f, 0.1f)
+                lastAccNs = e.timestamp
+                // Gravedad: promedio de 1.5 s (la vibración promedia cero)
+                val ag = alpha(dt, 1.5f)
+                for (i in 0..2) gravAvg[i] += (e.values[i] - gravAvg[i]) * ag
+                // Nivel de vibración: qué tanto se aleja la magnitud de su promedio
+                val mag = sqrt(e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2])
+                accMagF += (mag - accMagF) * alpha(dt, 0.5f)
+                val dev = mag - accMagF
+                vibVar += (dev * dev - vibVar) * alpha(dt, 1.0f)
+                vibration.value = sqrt(vibVar)
                 // Autocalibración: parado (<2 km/h) durante 3 s
                 val speed = LocationHub.speedKmh()
                 if (speed < 2f) {
@@ -101,16 +123,28 @@ object LeanMeter : SensorEventListener {
             Sensor.TYPE_GYROSCOPE -> {
                 if (!calibrated.value) return
                 // Giro alrededor del eje vertical de la moto (rad/s)
-                val omega = e.values[0] * up[0] + e.values[1] * up[1] + e.values[2] * up[2]
+                val dt = if (lastGyroNs == 0L) 0.005f else ((e.timestamp - lastGyroNs) / 1e9f).coerceIn(0.0005f, 0.1f)
+                lastGyroNs = e.timestamp
+                val omegaRaw = e.values[0] * up[0] + e.values[1] * up[1] + e.values[2] * up[2]
+                // Más vibración = filtro más fuerte (0.25 s con moto suave, hasta 0.8 s con mucha vibración)
+                val vibFactor = (vibration.value / 3f).coerceIn(0f, 1f)
+                omegaF += (omegaRaw - omegaF) * alpha(dt, 0.25f + 0.55f * vibFactor)
+                val omega = omegaF
                 val v = LocationHub.speedKmh() / 3.6f
                 val lat = if (v < 1.5f) 0f else v * omega / G
                 val angle = Math.toDegrees(asin(lat.coerceIn(-0.95f, 0.95f)).toDouble()).toFloat()
                 // El signo depende de cómo va montado el cel; giro a la izquierda = ω positiva
-                smoothLean = smoothLean * 0.85f - angle * 0.15f
-                lean.value = smoothLean
+                smoothLean += (-angle - smoothLean) * alpha(dt, 0.2f)
+                // Zona muerta: abajo de 2° es ruido, se muestra 0
+                lean.value = if (abs(smoothLean) < 2f) 0f else smoothLean
+                // Récords: solo con una señal más lenta y a más de 10 km/h,
+                // para que un brinco de vibración no cuente como récord
+                slowLean += (smoothLean - slowLean) * alpha(dt, 0.6f)
                 lateralG.value = abs(lat)
-                if (smoothLean > maxRight.value) maxRight.value = smoothLean
-                if (-smoothLean > maxLeft.value) maxLeft.value = -smoothLean
+                if (v > 10f / 3.6f) {
+                    if (slowLean > maxRight.value) maxRight.value = slowLean
+                    if (-slowLean > maxLeft.value) maxLeft.value = -slowLean
+                }
                 updateLongitudinal(now)
             }
         }
