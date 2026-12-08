@@ -8,6 +8,8 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,13 +33,34 @@ class MainActivity : ComponentActivity() {
                 when (screen) {
                     "settings" -> SettingsScreen(onBack = { screen = "deck" })
                     "telemetry" -> TelemetryScreen(onBack = { screen = "deck" })
+                    "nearby" -> NearbyScreen(onBack = { screen = "deck" })
                     else -> DeckScreen(
                         onOpenSettings = { screen = "settings" },
                         onOpenTelemetry = { screen = "telemetry" },
+                        onOpenNearby = { screen = "nearby" },
                     )
+                }
+
+                // Modo noche: pantalla más tenue dentro de la app
+                val night by NightMode.isNight.collectAsState()
+                LaunchedEffect(night) {
+                    window.attributes = window.attributes.apply {
+                        screenBrightness = if (night) 0.25f
+                        else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                    }
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        RideBrain.start(this)
+    }
+
+    override fun onStop() {
+        RideBrain.stop()
+        super.onStop()
     }
 
     override fun onResume() {

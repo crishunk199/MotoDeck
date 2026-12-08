@@ -70,6 +70,26 @@ object Prefs {
         Deck.retro = v
     }
 
+    // --- Avisos de manejo ---
+    private fun flag(ctx: Context, key: String, def: Boolean = true) = sp(ctx).getBoolean(key, def)
+    private fun setFlag(ctx: Context, key: String, v: Boolean) = sp(ctx).edit().putBoolean(key, v).apply()
+
+    fun voiceAlerts(ctx: Context) = flag(ctx, "alerts_voice")
+    fun setVoiceAlerts(ctx: Context, v: Boolean) = setFlag(ctx, "alerts_voice", v)
+    fun bumpAlerts(ctx: Context) = flag(ctx, "alerts_bump")
+    fun setBumpAlerts(ctx: Context, v: Boolean) = setFlag(ctx, "alerts_bump", v)
+    fun rainAlerts(ctx: Context) = flag(ctx, "alerts_rain")
+    fun setRainAlerts(ctx: Context, v: Boolean) = setFlag(ctx, "alerts_rain", v)
+    fun restAlerts(ctx: Context) = flag(ctx, "alerts_rest")
+    fun setRestAlerts(ctx: Context, v: Boolean) = setFlag(ctx, "alerts_rest", v)
+    fun restMinutes(ctx: Context) = sp(ctx).getInt("rest_min", 90)
+    fun setRestMinutes(ctx: Context, v: Int) = sp(ctx).edit().putInt("rest_min", v).apply()
+    fun nightAuto(ctx: Context) = flag(ctx, "night_auto")
+    fun setNightAuto(ctx: Context, v: Boolean) {
+        setFlag(ctx, "night_auto", v)
+        NightMode.enabled.value = v
+    }
+
     // --- Playlists (2 botones) ---
     fun playlistName(ctx: Context, slot: Int): String =
         sp(ctx).getString("pl_name_$slot", null) ?: "Playlist ${slot + 1}"

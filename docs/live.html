@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Viaje en vivo · MotoDeck</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+  :root { --bg:#0b0b10; --card:#1b1b24; --txt:#fff; --dim:#b0b0c0; --ok:#1db954; --warn:#ff8a00; --bad:#d32f2f; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--txt); font-family:system-ui,-apple-system,sans-serif; }
+  #map { position:absolute; inset:0; }
+  .card { position:absolute; left:12px; right:12px; bottom:16px; z-index:1000; background:var(--card);
+          border-radius:18px; padding:14px 16px; box-shadow:0 6px 24px rgba(0,0,0,.5); }
+  .row { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  .title { font-weight:700; font-size:18px; }
+  .speed { font-size:34px; font-weight:800; }
+  .dim { color:var(--dim); font-size:14px; }
+  .pill { display:inline-block; padding:4px 10px; border-radius:999px; font-weight:700; font-size:13px; }
+  .ok { background:var(--ok); color:#000; } .warn { background:var(--warn); color:#000; } .bad { background:var(--bad); }
+  .moto { width:22px; height:22px; border-radius:50%; background:var(--ok); border:3px solid #fff; box-shadow:0 0 0 6px rgba(29,185,84,.3); }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="card">
+  <div class="row">
+    <div>
+      <div class="title">🏍️ Viaje en vivo</div>
+      <div class="dim" id="when">Conectando…</div>
+    </div>
+    <div style="text-align:right">
+      <div class="speed" id="speed">--</div>
+      <div class="dim">km/h</div>
+    </div>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <span class="pill warn" id="status">Esperando ubicación</span>
+    <a class="dim" id="gmaps" href="#" target="_blank" rel="noopener" style="color:var(--dim)">Abrir en Google Maps</a>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+  const topic = location.hash.slice(1);
+  const $ = id => document.getElementById(id);
+  const map = L.map('map', { zoomControl:false }).setView([21.1406, -98.4194], 13);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19, attribution: '© OpenStreetMap'
+  }).addTo(map);
+
+  const icon = L.divIcon({ className:'', html:'<div class="moto"></div>', iconSize:[22,22], iconAnchor:[11,11] });
+  let marker = null, trail = L.polyline([], { color:'#1db954', weight:5, opacity:.8 }).addTo(map);
+  let lastT = 0, ended = false, first = true;
+
+  function setStatus(text, cls) { const s = $('status'); s.textContent = text; s.className = 'pill ' + cls; }
+
+  function onPoint(p) {
+    if (p.end) { ended = true; setStatus('Viaje terminado ✓', 'ok'); return; }
+    if (typeof p.lat !== 'number') return;
+    const ll = [p.lat, p.lon];
+    trail.addLatLng(ll);
+    if (!marker) marker = L.marker(ll, { icon }).addTo(map); else marker.setLatLng(ll);
+    if (first) { map.setView(ll, 15); first = false; } else map.panTo(ll);
+    lastT = p.t || Date.now();
+    $('speed').textContent = p.spd ?? '--';
+    $('gmaps').href = `https://www.google.com/maps?q=${p.lat},${p.lon}`;
+    ended = false;
+    tick();
+  }
+
+  function tick() {
+    if (!lastT || ended) return;
+    const s = Math.round((Date.now() - lastT) / 1000);
+    $('when').textContent = s < 60 ? `Actualizado hace ${s} s` : `Actualizado hace ${Math.round(s / 60)} min`;
+    if (s < 150) setStatus('En camino', 'ok');
+    else setStatus('Sin señal (puede estar en zona sin datos)', 'warn');
+  }
+  setInterval(tick, 5000);
+
+  if (!/^motodeck-[a-z0-9]{24}$/.test(topic)) {
+    $('when').textContent = 'Link inválido';
+    setStatus('Pide el link de nuevo', 'bad');
+  } else {
+    // Historial de las últimas horas + mensajes nuevos en tiempo real
+    const es = new EventSource(`https://ntfy.sh/${topic}/sse?since=12h`);
+    es.onmessage = ev => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.event === 'message') onPoint(JSON.parse(msg.message));
+      } catch (e) { /* mensaje que no es nuestro */ }
+    };
+    es.onerror = () => { if (!lastT) $('when').textContent = 'Reconectando…'; };
+  }
+</script>
+</body>
+</html>

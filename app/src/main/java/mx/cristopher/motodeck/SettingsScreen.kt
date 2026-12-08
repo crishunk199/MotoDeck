@@ -74,6 +74,69 @@ fun SettingsScreen(onBack: () -> Unit) {
         }
         Hint("Letra de máquina, líneas de monitor viejo, y el mapa y la carátula en verde.")
 
+        // ---------- Avisos de manejo ----------
+        Section("Avisos de manejo")
+        ToggleRow("Avisos por voz (topes, lluvia, descanso)", Prefs.voiceAlerts(ctx)) { Prefs.setVoiceAlerts(ctx, it) }
+
+        val bumps by Bumps.list.collectAsState()
+        ToggleRow("Avisar topes y baches", Prefs.bumpAlerts(ctx)) { Prefs.setBumpAlerts(ctx, it) }
+        Hint(
+            "Los aprende solo cuando los pasas: ${bumps.size} detectados, ${bumps.count { it.confirmed }} confirmados " +
+                "(pasaste 2+ veces o golpe fuerte). En el mapa: rojo = confirmado, gris = por confirmar."
+        )
+        if (bumps.isNotEmpty()) {
+            Button(
+                onClick = { Bumps.clear() },
+                colors = ButtonDefaults.buttonColors(containerColor = Deck.Key),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Borrar topes aprendidos", color = Deck.Text) }
+        }
+
+        val weather by Weather.now.collectAsState()
+        ToggleRow("Avisar lluvia", Prefs.rainAlerts(ctx)) { Prefs.setRainAlerts(ctx, it) }
+        Hint(
+            "Revisa el pronóstico cada 15 min (Open-Meteo, necesita datos). " +
+                (weather?.let { w ->
+                    when {
+                        w.raining -> "Ahora: lloviendo."
+                        w.rainInMin != null -> "Ahora: lluvia en ~${w.rainInMin} min."
+                        else -> "Ahora: sin lluvia próxima."
+                    }
+                } ?: "")
+        )
+
+        val riding by RestReminder.ridingMin.collectAsState()
+        ToggleRow("Recordar descanso", Prefs.restAlerts(ctx)) { Prefs.setRestAlerts(ctx, it) }
+        var restMin by remember { mutableStateOf(Prefs.restMinutes(ctx)) }
+        Row(Modifier.fillMaxWidth()) {
+            listOf(60, 90, 120).forEach { m ->
+                val sel = restMin == m
+                Button(
+                    onClick = { restMin = m; Prefs.setRestMinutes(ctx, m) },
+                    colors = ButtonDefaults.buttonColors(containerColor = if (sel) Deck.Play else Deck.Key),
+                    modifier = Modifier.weight(1f).padding(horizontal = 3.dp),
+                ) { Text(if (m == 60) "1 h" else if (m == 90) "1.5 h" else "2 h", color = Deck.onKey(if (sel) Deck.Play else Deck.Key)) }
+            }
+        }
+        Hint("Llevas $riding min manejando sin parar. Una parada de 5 min reinicia la cuenta.")
+
+        val sun by NightMode.sunTimes.collectAsState()
+        val nightNow by NightMode.isNight.collectAsState()
+        ToggleRow("Modo noche automático", Prefs.nightAuto(ctx)) { Prefs.setNightAuto(ctx, it) }
+        Hint(
+            "Mapa oscuro y pantalla tenue cuando se mete el sol o está muy oscuro. " +
+                (sun?.let { "Hoy: amanecer ${it.first}, atardecer ${it.second}. " } ?: "") +
+                (if (nightNow) "Ahora: noche." else "Ahora: día.")
+        )
+
+        // ---------- Viaje en vivo ----------
+        Section("Viaje en vivo")
+        Hint(
+            "Con el botón 📡 del mapa mandas un link; quien lo abra ve dónde vas en tiempo real. " +
+                "Se manda tu ubicación cada 30–60 s y se apaga solo si te quedas parado 15 min. " +
+                "El link es aleatorio y solo lo ve quien lo tenga."
+        )
+
         // ---------- Permisos ----------
         Section("Permisos")
         Status(hasAccess, "Acceso a notificaciones")
@@ -211,6 +274,15 @@ private fun PlaylistEditor(ctx: Context, slot: Int) {
             supportingText = { if (!valid) Text("Ese link no parece de Spotify") },
             modifier = Modifier.fillMaxWidth(),
         )
+    }
+}
+
+@Composable
+private fun ToggleRow(label: String, initial: Boolean, onChange: (Boolean) -> Unit) {
+    var checked by remember { mutableStateOf(initial) }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
+        Text(label, color = Deck.Text, fontSize = 17.sp, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = { checked = it; onChange(it) })
     }
 }
 

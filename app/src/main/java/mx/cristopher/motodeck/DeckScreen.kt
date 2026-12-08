@@ -71,7 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-fun DeckScreen(onOpenSettings: () -> Unit, onOpenTelemetry: () -> Unit) {
+fun DeckScreen(onOpenSettings: () -> Unit, onOpenTelemetry: () -> Unit, onOpenNearby: () -> Unit) {
     val ctx = LocalContext.current
     val nowPlaying by RideState.nowPlaying.collectAsState()
     val notifications by RideState.notifications.collectAsState()
@@ -153,6 +153,7 @@ fun DeckScreen(onOpenSettings: () -> Unit, onOpenTelemetry: () -> Unit) {
         // Mapa con tu ubicación
         MapPanel(
             hasLocationPermission = hasLocation,
+            onOpenNearby = onOpenNearby,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
@@ -341,7 +342,7 @@ private fun RetroHeader() {
         Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("> MOTODECK v0.4", color = Deck.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+        Text("> MOTODECK v0.5", color = Deck.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.weight(1f))
         Text("$time  BAT $battery%", color = Deck.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
     }

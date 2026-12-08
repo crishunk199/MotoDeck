@@ -111,6 +111,8 @@ object LeanMeter : SensorEventListener {
                 val mag = sqrt(e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2])
                 accMagF += (mag - accMagF) * alpha(dt, 0.5f)
                 val dev = mag - accMagF
+                // Topes: un golpe que sobresale mucho de la vibración normal (se revisa antes de sumarlo)
+                Bumps.onAccel(dev, sqrt(vibVar))
                 vibVar += (dev * dev - vibVar) * alpha(dt, 1.0f)
                 vibration.value = sqrt(vibVar)
                 // Autocalibración: parado (<2 km/h) durante 3 s

@@ -14,101 +14,127 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
- * Servicio en primer plano mientras se graba un viaje: sigue grabando aunque
- * cambies de app o se apague la pantalla. Muestra una notificación fija.
+ * Servicio en primer plano para lo que debe seguir aunque cambies de app o apagues
+ * la pantalla: grabar el viaje y compartirlo en vivo. Se apaga solo cuando ninguno está activo.
  */
 class RecordingService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var collector: Job? = null
+    private var started = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            TripRecorder.stop()
-            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-            stopSelf()
-            return START_NOT_STICKY
-        }
-
-        createChannel()
-        ServiceCompat.startForeground(
-            this, NOTIF_ID, buildNotification("Grabando viaje…"),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION,
-        )
-
-        LocationHub.start(this, "rec")
-        LeanMeter.start(this, "rec")
-        TripRecorder.start(this)
-
-        scope.launch {
-            LocationHub.location.collect { loc -> loc?.let { TripRecorder.onLocation(it) } }
-        }
-        // Actualiza la notificación con distancia y velocidad
-        scope.launch {
-            TripRecorder.current.combine(LocationHub.location) { s, _ -> s }.collect { s ->
-                if (s == null) return@collect
-                val txt = String.format(
-                    Locale.US, "%.2f km · %d min · máx %.0f km/h",
-                    s.distanceM / 1000, s.durationS / 60, s.maxKmh,
-                )
-                getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification(txt))
+        if (!started) {
+            started = true
+            createChannel()
+            ServiceCompat.startForeground(
+                this, NOTIF_ID, buildNotification(),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION,
+            )
+            LocationHub.start(this, "service")
+            LeanMeter.start(this, "service")
+            collector = scope.launch {
+                LocationHub.location.collect { loc ->
+                    if (loc == null) return@collect
+                    TripRecorder.onLocation(loc)
+                    LiveShare.onLocation(this@RecordingService, loc)
+                    refresh()
+                }
             }
         }
+
+        when (intent?.action) {
+            ACTION_START_REC -> TripRecorder.start(this)
+            ACTION_STOP_REC -> TripRecorder.stop()
+            ACTION_START_SHARE -> Unit // LiveShare.begin() ya creó el canal desde la pantalla
+            ACTION_STOP_SHARE -> LiveShare.stop()
+        }
+        refresh()
         return START_NOT_STICKY
     }
 
+    /** Actualiza la notificación o se apaga si ya no hay nada activo. */
+    private fun refresh() {
+        if (!TripRecorder.recording.value && !LiveShare.active.value) {
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return
+        }
+        getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification())
+    }
+
     override fun onDestroy() {
+        collector?.cancel()
         scope.cancel()
         TripRecorder.stop()
-        LocationHub.stop("rec")
-        LeanMeter.stop("rec")
+        LiveShare.stop()
+        LocationHub.stop("service")
+        LeanMeter.stop("service")
         super.onDestroy()
     }
 
     private fun createChannel() {
-        val ch = NotificationChannel(CHANNEL, "Grabación de viajes", NotificationManager.IMPORTANCE_LOW)
+        val ch = NotificationChannel(CHANNEL, "Grabación y viaje en vivo", NotificationManager.IMPORTANCE_LOW)
         getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
     }
 
-    private fun buildNotification(text: String): Notification {
+    private fun buildNotification(): Notification {
+        val rec = TripRecorder.recording.value
+        val live = LiveShare.active.value
+        val s = TripRecorder.current.value
+        val title = listOfNotNull(if (rec) "● REC" else null, if (live) "📡 En vivo" else null)
+            .joinToString(" · ").ifEmpty { "MotoDeck" }
+        val text = if (rec && s != null) String.format(
+            Locale.US, "%.2f km · %d min · máx %.0f km/h", s.distanceM / 1000, s.durationS / 60, s.maxKmh,
+        ) else if (live) "Compartiendo ubicación (${LiveShare.sentCount.value} envíos)" else ""
+
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val stop = PendingIntent.getService(
-            this, 1, Intent(this, RecordingService::class.java).setAction(ACTION_STOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        return NotificationCompat.Builder(this, CHANNEL)
+        val b = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
-            .setContentTitle("● REC MotoDeck")
+            .setContentTitle(title)
             .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(open)
-            .addAction(android.R.drawable.ic_media_pause, "Detener", stop)
-            .build()
+        if (rec) b.addAction(android.R.drawable.ic_media_pause, "Detener grabación", action(ACTION_STOP_REC, 1))
+        if (live) b.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Dejar de compartir", action(ACTION_STOP_SHARE, 2))
+        return b.build()
     }
+
+    private fun action(a: String, code: Int) = PendingIntent.getService(
+        this, code, Intent(this, RecordingService::class.java).setAction(a),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
 
     companion object {
         private const val CHANNEL = "rec"
         private const val NOTIF_ID = 42
-        private const val ACTION_STOP = "stop"
+        const val ACTION_START_REC = "start_rec"
+        const val ACTION_STOP_REC = "stop_rec"
+        const val ACTION_START_SHARE = "start_share"
+        const val ACTION_STOP_SHARE = "stop_share"
 
-        fun start(ctx: Context) {
-            ContextCompat.startForegroundService(ctx, Intent(ctx, RecordingService::class.java))
+        private fun send(ctx: Context, action: String) {
+            val i = Intent(ctx, RecordingService::class.java).setAction(action)
+            if (action == ACTION_START_REC || action == ACTION_START_SHARE) ContextCompat.startForegroundService(ctx, i)
+            else ctx.startService(i)
         }
 
-        fun stop(ctx: Context) {
-            ctx.startService(Intent(ctx, RecordingService::class.java).setAction(ACTION_STOP))
-        }
+        fun start(ctx: Context) = send(ctx, ACTION_START_REC)
+        fun stop(ctx: Context) = send(ctx, ACTION_STOP_REC)
+        fun startShare(ctx: Context) = send(ctx, ACTION_START_SHARE)
+        fun stopShare(ctx: Context) = send(ctx, ACTION_STOP_SHARE)
     }
 }

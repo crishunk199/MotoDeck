@@ -25,7 +25,18 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.Point
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -73,7 +84,11 @@ private val HUEJUTLA = LatLng(21.1406, -98.4194)
  */
 @SuppressLint("MissingPermission")
 @Composable
-fun MapPanel(hasLocationPermission: Boolean, modifier: Modifier = Modifier) {
+fun MapPanel(
+    hasLocationPermission: Boolean,
+    modifier: Modifier = Modifier,
+    onOpenNearby: () -> Unit = {},
+) {
     val ctx = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val light by OfflineMap.lightStyle.collectAsState()
@@ -124,10 +139,32 @@ fun MapPanel(hasLocationPermission: Boolean, modifier: Modifier = Modifier) {
 
     // Carga el estilo (oscuro o claro)
     val retro = Deck.retro
-    LaunchedEffect(map, light, retro) {
+    val night by NightMode.isNight.collectAsState()
+    LaunchedEffect(map, light, retro, night) {
         val m = map ?: return@LaunchedEffect
         style = null
-        m.setStyle(Style.Builder().fromUri(OfflineMap.styleUrl(light && !retro))) { s -> style = s }
+        m.setStyle(Style.Builder().fromUri(OfflineMap.styleUrl(light && !retro && !night))) { s -> style = s }
+    }
+
+    // Capas: topes y puntos útiles (se vuelven a poner si cambia el estilo)
+    val bumps by Bumps.list.collectAsState()
+    val pois by Pois.list.collectAsState()
+    LaunchedEffect(style, bumps) {
+        val s = style ?: return@LaunchedEffect
+        val confirmed = bumps.filter { it.confirmed }.map { Point.fromLngLat(it.lon, it.lat) }
+        val maybe = bumps.filterNot { it.confirmed }.map { Point.fromLngLat(it.lon, it.lat) }
+        upsertCircles(s, "bumps-ok", confirmed, "#FF3D00", 7f)
+        upsertCircles(s, "bumps-maybe", maybe, "#9E9E9E", 4f)
+    }
+    LaunchedEffect(style, pois) {
+        val s = style ?: return@LaunchedEffect
+        PoiType.entries.forEach { t ->
+            upsertCircles(
+                s, "poi-${t.name}",
+                pois.filter { it.type == t }.map { Point.fromLngLat(it.lon, it.lat) },
+                t.color, 6f,
+            )
+        }
     }
 
     // Mapa en verde fósforo (modo retro): filtro sobre la superficie donde se dibuja
@@ -249,19 +286,36 @@ fun MapPanel(hasLocationPermission: Boolean, modifier: Modifier = Modifier) {
                 .padding(horizontal = 10.dp, vertical = 6.dp),
         )
 
-        // Indicador de grabación
-        val t = trip
-        if (recording && t != null) {
-            Text(
-                String.format(java.util.Locale.US, "● REC %.1f km", t.distanceM / 1000),
-                color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(10.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Deck.Danger.copy(alpha = 0.9f))
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-            )
+        // Chips: grabación, en vivo, clima
+        val live by LiveShare.active.collectAsState()
+        val weather by Weather.now.collectAsState()
+        Column(
+            Modifier.align(Alignment.TopEnd).padding(top = 48.dp, end = 10.dp),
+            horizontalAlignment = Alignment.End,
+        ) {
+            val t = trip
+            if (recording && t != null) {
+                MapChip(String.format(java.util.Locale.US, "● REC %.1f km", t.distanceM / 1000), Deck.Danger)
+            }
+            if (live) MapChip("📡 EN VIVO", Deck.Danger)
+            weather?.let { w ->
+                val temp = w.tempC?.let { "${it.roundToInt()}°" } ?: ""
+                val (txt, col) = when {
+                    w.raining -> "🌧️ $temp lloviendo" to Color(0xFF1565C0)
+                    w.rainInMin != null -> "☔ $temp lluvia ~${w.rainInMin} min" to Color(0xFFEF6C00)
+                    else -> "☀️ $temp" to Deck.Card
+                }
+                MapChip(txt.trim(), col)
+            }
+        }
+
+        // Botones: cerca de mí y viaje en vivo
+        Row(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
+            MapButton("🔧", "Cerca") { onOpenNearby() }
+            Spacer(Modifier.width(8.dp))
+            MapButton(if (live) "⏹" else "📡", if (live) "Parar" else "En vivo") {
+                if (live) RecordingService.stopShare(ctx) else LiveShare.begin(ctx)
+            }
         }
 
         FloatingActionButton(
@@ -278,6 +332,51 @@ fun MapPanel(hasLocationPermission: Boolean, modifier: Modifier = Modifier) {
             Icon(Icons.Filled.MyLocation, contentDescription = "Centrar en mí")
         }
     }
+}
+
+@Composable
+private fun MapChip(text: String, bg: Color) {
+    Text(
+        text, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+        modifier = Modifier
+            .padding(bottom = 6.dp)
+            .clip(RoundedCornerShape(if (Deck.retro) 4.dp else 12.dp))
+            .background(bg.copy(alpha = 0.9f))
+            .deckBorder(RoundedCornerShape(4.dp))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+    )
+}
+
+@Composable
+private fun MapButton(emoji: String, label: String, onClick: () -> Unit) {
+    Column(
+        Modifier
+            .clip(RoundedCornerShape(if (Deck.retro) 6.dp else 16.dp))
+            .background(Deck.Card.copy(alpha = 0.92f))
+            .deckBorder(RoundedCornerShape(6.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(emoji, fontSize = 20.sp)
+        Text(if (Deck.retro) label.uppercase() else label, color = Deck.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** Crea o actualiza una capa de círculos a partir de puntos. */
+private fun upsertCircles(style: Style, id: String, points: List<Point>, color: String, radius: Float) {
+    val fc = FeatureCollection.fromFeatures(points.map { Feature.fromGeometry(it) })
+    val src = style.getSourceAs<GeoJsonSource>(id)
+    if (src != null) { src.setGeoJson(fc); return }
+    style.addSource(GeoJsonSource(id, fc))
+    style.addLayer(
+        CircleLayer("$id-layer", id).withProperties(
+            PropertyFactory.circleColor(color),
+            PropertyFactory.circleRadius(radius),
+            PropertyFactory.circleStrokeColor("#FFFFFF"),
+            PropertyFactory.circleStrokeWidth(1.5f),
+        )
+    )
 }
 
 /** Convierte el mapa a tonos de verde según su brillo (calles brillantes, fondo negro). */
