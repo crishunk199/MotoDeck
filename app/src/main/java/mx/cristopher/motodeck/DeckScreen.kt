@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.VoiceOverOff
@@ -70,7 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-fun DeckScreen(onOpenSettings: () -> Unit) {
+fun DeckScreen(onOpenSettings: () -> Unit, onOpenTelemetry: () -> Unit) {
     val ctx = LocalContext.current
     val nowPlaying by RideState.nowPlaying.collectAsState()
     val notifications by RideState.notifications.collectAsState()
@@ -161,7 +162,7 @@ fun DeckScreen(onOpenSettings: () -> Unit) {
         )
 
         // Carátula grande + canción
-        NowPlayingBar(nowPlaying, onOpenSettings)
+        NowPlayingBar(nowPlaying, onOpenSettings, onOpenTelemetry)
 
         // Botones
         Column(Modifier.weight(1.15f).fillMaxWidth()) {
@@ -224,7 +225,7 @@ fun RowScope.DeckButton(key: Key) {
 }
 
 @Composable
-private fun NowPlayingBar(np: NowPlaying, onOpenSettings: () -> Unit) {
+private fun NowPlayingBar(np: NowPlaying, onOpenSettings: () -> Unit, onOpenTelemetry: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -263,9 +264,14 @@ private fun NowPlayingBar(np: NowPlaying, onOpenSettings: () -> Unit) {
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
-        // Ajustes chiquito a propósito, para no picarle sin querer
-        IconButton(onClick = onOpenSettings) {
-            Icon(Icons.Filled.Settings, contentDescription = "Ajustes", tint = Deck.TextDim)
+        // Telemetría y ajustes chiquitos a propósito, para no picarles sin querer
+        Column {
+            IconButton(onClick = onOpenTelemetry) {
+                Icon(Icons.Filled.Speed, contentDescription = "Telemetría", tint = Deck.TextDim)
+            }
+            IconButton(onClick = onOpenSettings) {
+                Icon(Icons.Filled.Settings, contentDescription = "Ajustes", tint = Deck.TextDim)
+            }
         }
     }
 }
@@ -335,7 +341,7 @@ private fun RetroHeader() {
         Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("> MOTODECK v0.3", color = Deck.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+        Text("> MOTODECK v0.4", color = Deck.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.weight(1f))
         Text("$time  BAT $battery%", color = Deck.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
     }

@@ -85,13 +85,16 @@ fun MapPanel(hasLocationPermission: Boolean, modifier: Modifier = Modifier) {
     }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
-    var lastFix by remember { mutableStateOf<Location?>(null) }
-    var gpsEnabled by remember { mutableStateOf(true) }
+    val lastFix by LocationHub.location.collectAsState()
+    val gpsEnabled by LocationHub.gpsEnabled.collectAsState()
+    val sats by LocationHub.satellites.collectAsState()
+    val satsUsed = sats.count { it.used }
+    val satsSeen = sats.size
+    val recording by TripRecorder.recording.collectAsState()
+    val trip by TripRecorder.current.collectAsState()
     var following by remember { mutableStateOf(true) }
     var lastGestureMs by remember { mutableLongStateOf(0L) }
     var updates by remember { mutableIntStateOf(0) }
-    var satsUsed by remember { mutableIntStateOf(0) }
-    var satsSeen by remember { mutableIntStateOf(0) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -159,79 +162,38 @@ fun MapPanel(hasLocationPermission: Boolean, modifier: Modifier = Modifier) {
         }
     }
 
-    // ---- GPS directo del teléfono, cada segundo ----
+    // ---- GPS compartido (LocationHub) ----
     DisposableEffect(hasLocationPermission) {
         if (!hasLocationPermission) return@DisposableEffect onDispose {}
-        val lm = ctx.getSystemService(LocationManager::class.java)
-        gpsEnabled = lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
-        var lastGpsTime = 0L
+        LocationHub.start(ctx, "map")
+        onDispose { LocationHub.stop("map") }
+    }
 
-        val listener = object : LocationListener {
-            override fun onLocationChanged(location: Location) {
-                val isGps = location.provider == LocationManager.GPS_PROVIDER
-                if (isGps) lastGpsTime = SystemClock.elapsedRealtime()
-                // Si hay GPS reciente, ignoramos la ubicación aproximada de la red
-                else if (SystemClock.elapsedRealtime() - lastGpsTime < 10_000) return
-                lastFix = location
-                updates++
-                val m = map ?: return
-                val lc = m.locationComponent
-                if (lc.isLocationComponentActivated) lc.forceLocationUpdate(location)
-                if (following) {
-                    val speedKmh = if (location.hasSpeed()) location.speed * 3.6f else 0f
-                    // Más rápido = más lejos, para ver lo que viene
-                    val zoom = when {
-                        speedKmh > 70 -> 15.0
-                        speedKmh > 35 -> 16.0
-                        else -> 17.0
-                    }
-                    // Gira el mapa hacia donde vas (solo en movimiento, para que no baile parado)
-                    val bearing = if (location.hasBearing() && speedKmh > 6) location.bearing.toDouble()
-                    else m.cameraPosition.bearing
-                    val camera = CameraPosition.Builder()
-                        .target(LatLng(location.latitude, location.longitude))
-                        .zoom(zoom)
-                        .bearing(bearing)
-                        .tilt(if (speedKmh > 6) 40.0 else 0.0)
-                        .build()
-                    m.animateCamera(CameraUpdateFactory.newCameraPosition(camera), 950)
-                }
+    // Cada posición nueva: mover el punto y, si te sigue, la cámara
+    LaunchedEffect(lastFix, map) {
+        val location = lastFix ?: return@LaunchedEffect
+        val m = map ?: return@LaunchedEffect
+        updates++
+        val lc = m.locationComponent
+        if (lc.isLocationComponentActivated) lc.forceLocationUpdate(location)
+        if (following) {
+            val speedKmh = if (location.hasSpeed()) location.speed * 3.6f else 0f
+            // Más rápido = más lejos, para ver lo que viene
+            val zoom = when {
+                speedKmh > 70 -> 15.0
+                speedKmh > 35 -> 16.0
+                else -> 17.0
             }
-            override fun onProviderEnabled(provider: String) {
-                if (provider == LocationManager.GPS_PROVIDER) gpsEnabled = true
-            }
-            override fun onProviderDisabled(provider: String) {
-                if (provider == LocationManager.GPS_PROVIDER) gpsEnabled = false
-            }
-            @Deprecated("Deprecated in Java")
-            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
-        }
-
-        val gnss = object : GnssStatus.Callback() {
-            override fun onSatelliteStatusChanged(status: GnssStatus) {
-                satsSeen = status.satelliteCount
-                satsUsed = (0 until status.satelliteCount).count { status.usedInFix(it) }
-            }
-        }
-        val main = Handler(Looper.getMainLooper())
-
-        runCatching {
-            (lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-                ?: lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER))?.let { lastFix = it }
-        }
-        runCatching {
-            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, listener, Looper.getMainLooper())
-        }
-        runCatching {
-            if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 3000L, 0f, listener, Looper.getMainLooper())
-            }
-        }
-        runCatching { lm.registerGnssStatusCallback(gnss, main) }
-
-        onDispose {
-            lm.removeUpdates(listener)
-            runCatching { lm.unregisterGnssStatusCallback(gnss) }
+            // Gira el mapa hacia donde vas (solo en movimiento, para que no baile parado)
+            val bearing = if (location.hasBearing() && speedKmh > 6) location.bearing.toDouble()
+            else m.cameraPosition.bearing
+            val camera = CameraPosition.Builder()
+                .target(LatLng(location.latitude, location.longitude))
+                .zoom(zoom)
+                .bearing(bearing)
+                .tilt(if (speedKmh > 6) 40.0 else 0.0)
+                .build()
+            m.animateCamera(CameraUpdateFactory.newCameraPosition(camera), 950)
         }
     }
 
@@ -286,6 +248,21 @@ fun MapPanel(hasLocationPermission: Boolean, modifier: Modifier = Modifier) {
                 .deckBorder(RoundedCornerShape(4.dp))
                 .padding(horizontal = 10.dp, vertical = 6.dp),
         )
+
+        // Indicador de grabación
+        val t = trip
+        if (recording && t != null) {
+            Text(
+                String.format(java.util.Locale.US, "● REC %.1f km", t.distanceM / 1000),
+                color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(10.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Deck.Danger.copy(alpha = 0.9f))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+        }
 
         FloatingActionButton(
             onClick = {

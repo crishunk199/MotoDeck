@@ -26,10 +26,16 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             MotoDeckTheme {
-                var showSettings by remember { mutableStateOf(false) }
-                BackHandler(enabled = showSettings) { showSettings = false }
-                if (showSettings) SettingsScreen(onBack = { showSettings = false })
-                else DeckScreen(onOpenSettings = { showSettings = true })
+                var screen by remember { mutableStateOf("deck") }
+                BackHandler(enabled = screen != "deck") { screen = "deck" }
+                when (screen) {
+                    "settings" -> SettingsScreen(onBack = { screen = "deck" })
+                    "telemetry" -> TelemetryScreen(onBack = { screen = "deck" })
+                    else -> DeckScreen(
+                        onOpenSettings = { screen = "settings" },
+                        onOpenTelemetry = { screen = "telemetry" },
+                    )
+                }
             }
         }
     }
