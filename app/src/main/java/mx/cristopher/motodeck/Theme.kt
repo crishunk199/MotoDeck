@@ -8,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -32,8 +33,8 @@ object Deck {
     var retro by mutableStateOf(false)
 
     // Paleta retro
-    private val Phosphor = Color(0xFF41FF7A)
-    private val PhosphorDim = Color(0xFF1E8C45)
+    private val Phosphor = Color(0xFF4DFF85)
+    private val PhosphorDim = Color(0xFF2BB35A)
     private val RetroBlack = Color(0xFF050A06)
     private val RetroPanel = Color(0xFF0B160D)
     private val Amber = Color(0xFFFFC23C)
@@ -86,21 +87,25 @@ fun MotoDeckTheme(content: @Composable () -> Unit) {
     ) {
         val font = if (Deck.retro) FontFamily.Monospace else FontFamily.Default
         ProvideTextStyle(LocalTextStyle.current.copy(fontFamily = font)) {
-            Box(Modifier.fillMaxSize().crtEffect()) { content() }
+            val night by NightMode.isNight.collectAsState()
+            Box(Modifier.fillMaxSize().crtEffect(day = !night)) { content() }
         }
     }
 }
 
 /** Líneas de monitor viejo + orillas oscurecidas, encima de todo (solo retro). */
-private fun Modifier.crtEffect(): Modifier = drawWithContent {
+private fun Modifier.crtEffect(day: Boolean): Modifier = drawWithContent {
     drawContent()
     if (!Deck.retro) return@drawWithContent
-    val gap = 3.dp.toPx()
+    // De día: líneas más leves y separadas, sin oscurecer las orillas
+    val gap = (if (day) 4 else 3).dp.toPx()
+    val lineAlpha = if (day) 0.08f else 0.22f
     var y = 0f
     while (y < size.height) {
-        drawLine(Color.Black.copy(alpha = 0.22f), Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+        drawLine(Color.Black.copy(alpha = lineAlpha), Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
         y += gap
     }
+    if (day) return@drawWithContent
     drawRect(
         Brush.radialGradient(
             colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.45f)),

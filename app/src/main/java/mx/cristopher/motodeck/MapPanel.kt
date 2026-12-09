@@ -94,6 +94,7 @@ fun MapPanel(
     val ctx = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val light by OfflineMap.lightStyle.collectAsState()
+    val night by NightMode.isNight.collectAsState()
 
     val mapView = remember {
         MapLibre.getInstance(ctx.applicationContext)
@@ -141,7 +142,6 @@ fun MapPanel(
 
     // Carga el estilo (oscuro o claro)
     val retro = Deck.retro
-    val night by NightMode.isNight.collectAsState()
     LaunchedEffect(map, light, retro, night) {
         val m = map ?: return@LaunchedEffect
         style = null
@@ -169,12 +169,14 @@ fun MapPanel(
         }
     }
 
-    // Mapa en verde fósforo (modo retro): filtro sobre la superficie donde se dibuja
-    LaunchedEffect(map, retro) {
+    // Mapa en verde fósforo (modo retro): filtro sobre la superficie donde se dibuja.
+    // De día, mucho más contraste para que se lea con sol.
+    LaunchedEffect(map, retro, night) {
         if (map == null) return@LaunchedEffect
         val texture = findTextureView(mapView) ?: return@LaunchedEffect
         if (retro) {
-            val paint = Paint().apply { colorFilter = ColorMatrixColorFilter(GREEN_PHOSPHOR) }
+            val matrix = if (night) GREEN_PHOSPHOR else GREEN_PHOSPHOR_DAY
+            val paint = Paint().apply { colorFilter = ColorMatrixColorFilter(matrix) }
             texture.setLayerType(View.LAYER_TYPE_HARDWARE, paint)
         } else {
             texture.setLayerType(View.LAYER_TYPE_NONE, null)
@@ -395,6 +397,17 @@ private fun upsertCircles(style: Style, id: String, points: List<Point>, color: 
         )
     )
 }
+
+/**
+ * Versión de día: estira mucho el contraste. Fondo casi negro, calles verde brillante
+ * y letreros casi blancos (con un toque de amarillo), para que se lea con sol.
+ */
+private val GREEN_PHOSPHOR_DAY = floatArrayOf(
+    0.36f, 0.71f, 0.13f, 0f, -55f,
+    0.90f, 1.77f, 0.33f, 0f, -45f,
+    0.15f, 0.30f, 0.06f, 0f, -25f,
+    0f, 0f, 0f, 1f, 0f,
+)
 
 /** Convierte el mapa a tonos de verde según su brillo (calles brillantes, fondo negro). */
 private val GREEN_PHOSPHOR = floatArrayOf(
