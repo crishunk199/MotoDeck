@@ -39,7 +39,9 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.VoiceOverOff
 import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -71,7 +73,28 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-fun DeckScreen(onOpenSettings: () -> Unit, onOpenTelemetry: () -> Unit, onOpenNearby: () -> Unit) {
+fun DeckScreen(
+    onOpenSettings: () -> Unit,
+    onOpenTelemetry: () -> Unit,
+    onOpenNearby: () -> Unit,
+    onExit: () -> Unit,
+) {
+    var askExit by remember { mutableStateOf(false) }
+    if (askExit) {
+        val busy = TripRecorder.recording.value || LiveShare.active.value
+        AlertDialog(
+            onDismissRequest = { askExit = false },
+            title = { Text("¿Cerrar MotoDeck?") },
+            text = {
+                Text(
+                    "Deja de leer mensajes y de avisar." +
+                        if (busy) " También se guarda la grabación y se deja de compartir el viaje." else ""
+                )
+            },
+            confirmButton = { TextButton(onClick = { askExit = false; onExit() }) { Text("Cerrar", color = Deck.Danger) } },
+            dismissButton = { TextButton(onClick = { askExit = false }) { Text("Cancelar") } },
+        )
+    }
     val ctx = LocalContext.current
     val nowPlaying by RideState.nowPlaying.collectAsState()
     val notifications by RideState.notifications.collectAsState()
@@ -154,6 +177,7 @@ fun DeckScreen(onOpenSettings: () -> Unit, onOpenTelemetry: () -> Unit, onOpenNe
         MapPanel(
             hasLocationPermission = hasLocation,
             onOpenNearby = onOpenNearby,
+            onExit = { askExit = true },
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
@@ -342,7 +366,7 @@ private fun RetroHeader() {
         Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("> MOTODECK v0.5", color = Deck.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+        Text("> MOTODECK v0.6", color = Deck.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.weight(1f))
         Text("$time  BAT $battery%", color = Deck.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
     }

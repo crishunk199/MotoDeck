@@ -25,13 +25,10 @@ import java.util.Locale
  *  1. Leer las notificaciones de otras apps.
  *  2. Ver y controlar lo que suena (Spotify o cualquier reproductor).
  */
-class RideNotificationService : NotificationListenerService(), TextToSpeech.OnInitListener {
+class RideNotificationService : NotificationListenerService() {
 
     private lateinit var audio: AudioManager
     private lateinit var sessionManager: MediaSessionManager
-    private var tts: TextToSpeech? = null
-    private var ttsReady = false
-    private var focusRequest: AudioFocusRequest? = null
     private var currentController: MediaController? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -65,7 +62,7 @@ class RideNotificationService : NotificationListenerService(), TextToSpeech.OnIn
         RideState.init(this)
         audio = getSystemService(AudioManager::class.java)
         sessionManager = getSystemService(MediaSessionManager::class.java)
-        tts = TextToSpeech(this, this)
+        Speaker.init(this)
     }
 
     override fun onListenerConnected() {
@@ -88,7 +85,6 @@ class RideNotificationService : NotificationListenerService(), TextToSpeech.OnIn
     override fun onDestroy() {
         if (RideState.service === this) RideState.service = null
         currentController?.unregisterCallback(mediaCallback)
-        tts?.shutdown()
         super.onDestroy()
     }
 
@@ -180,24 +176,9 @@ class RideNotificationService : NotificationListenerService(), TextToSpeech.OnIn
 
     // ---------------- Voz ----------------
 
-    override fun onInit(status: Int) {
-        if (status != TextToSpeech.SUCCESS) return
-        val t = tts ?: return
-        val mx = t.setLanguage(Locale("es", "MX"))
-        if (mx == TextToSpeech.LANG_MISSING_DATA || mx == TextToSpeech.LANG_NOT_SUPPORTED) {
-            t.setLanguage(Locale("es"))
-        }
-        t.setAudioAttributes(speechAttributes)
-        t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) {}
-            override fun onDone(utteranceId: String?) = releaseFocusIfIdle()
-            @Deprecated("Deprecated in Java")
-            override fun onError(utteranceId: String?) = releaseFocusIfIdle()
-        })
-        ttsReady = true
-    }
-
     private fun announce(n: RideNotification) {
+        // Si cerraste MotoDeck con el botón de salir, ya no habla
+        if (!RideState.sessionActive.value) return
         when (RideState.voiceMode.value) {
             VoiceMode.OFF -> return
             VoiceMode.ANNOUNCE -> speak(if (n.isCall) "Llamada de ${n.title}" else "${n.appLabel}, mensaje de ${n.title}")
@@ -215,19 +196,5 @@ class RideNotificationService : NotificationListenerService(), TextToSpeech.OnIn
         if (last == null) speak("No hay mensajes nuevos") else speak(fullPhrase(last))
     }
 
-    fun speak(text: String) {
-        if (!ttsReady) return
-        // Pide a Spotify que baje el volumen mientras habla
-        val req = focusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-            .setAudioAttributes(speechAttributes)
-            .build()
-            .also { focusRequest = it }
-        audio.requestAudioFocus(req)
-        tts?.speak(text.take(400), TextToSpeech.QUEUE_ADD, null, "md-${System.nanoTime()}")
-    }
-
-    private fun releaseFocusIfIdle() {
-        if (tts?.isSpeaking == true) return
-        focusRequest?.let { audio.abandonAudioFocusRequest(it) }
-    }
+    fun speak(text: String) = Speaker.say(text)
 }

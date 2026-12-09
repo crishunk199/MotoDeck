@@ -41,6 +41,8 @@ object RideState {
     val voiceMode = MutableStateFlow(VoiceMode.ANNOUNCE)
     val hasNotificationAccess = MutableStateFlow(false)
     val listenerConnected = MutableStateFlow(false)
+    /** true desde que abres la app hasta que tocas "Salir". */
+    val sessionActive = MutableStateFlow(false)
 
     @Volatile var controller: MediaController? = null
     @Volatile var service: RideNotificationService? = null

@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -88,6 +89,7 @@ fun MapPanel(
     hasLocationPermission: Boolean,
     modifier: Modifier = Modifier,
     onOpenNearby: () -> Unit = {},
+    onExit: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -285,6 +287,21 @@ fun MapPanel(
                 .deckBorder(RoundedCornerShape(4.dp))
                 .padding(horizontal = 10.dp, vertical = 6.dp),
         )
+
+        // Botón de salir
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .padding(8.dp)
+                .size(40.dp)
+                .clip(RoundedCornerShape(if (Deck.retro) 6.dp else 20.dp))
+                .background(Deck.Card.copy(alpha = 0.92f))
+                .deckBorder(RoundedCornerShape(6.dp))
+                .clickable(onClick = onExit),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Filled.PowerSettingsNew, contentDescription = "Salir", tint = Deck.Danger, modifier = Modifier.size(24.dp))
+        }
 
         // Chips: grabación, en vivo, clima
         val live by LiveShare.active.collectAsState()

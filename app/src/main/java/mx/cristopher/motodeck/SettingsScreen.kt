@@ -208,14 +208,18 @@ fun SettingsScreen(onBack: () -> Unit) {
         }
         Button(
             onClick = {
-                val s = RideState.service
-                if (s == null) Toast.makeText(ctx, "Primero da el permiso de notificaciones", Toast.LENGTH_SHORT).show()
-                else s.speak("Hola Cristopher, así se escuchan tus mensajes")
+                Speaker.init(ctx)
+                Speaker.say("Hola Cristopher, así se escuchan tus mensajes")
             },
             colors = ButtonDefaults.buttonColors(containerColor = Deck.Voice),
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Probar voz") }
-        Hint("Con el casco y audífonos Bluetooth, Spotify baja el volumen mientras te lee el mensaje.")
+        val voiceStatus by Speaker.status.collectAsState()
+        val connected by RideState.listenerConnected.collectAsState()
+        Status(voiceStatus.startsWith("Lista"), "Motor de voz: $voiceStatus")
+        Status(connected, if (connected) "Lector de notificaciones conectado" else "Lector de notificaciones desconectado: revisa el permiso y la batería")
+        Hint("Con el casco y audífonos Bluetooth, Spotify baja el volumen mientras te lee el mensaje. " +
+            "El botón de voz de la pantalla principal cambia entre Voz off → Solo quién → Lee todo.")
 
         // ---------- Apps ----------
         Section("¿De qué apps te aviso?")

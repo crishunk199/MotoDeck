@@ -23,6 +23,9 @@ object Speaker {
     private var focus: AudioFocusRequest? = null
     private val pending = mutableListOf<String>()
 
+    /** Estado para mostrar en Ajustes: "Lista (Google, español)", "Iniciando…", "Error…". */
+    val status = kotlinx.coroutines.flow.MutableStateFlow("Iniciando…")
+
     private val attrs = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
@@ -32,11 +35,20 @@ object Speaker {
         if (tts != null) return
         val app = ctx.applicationContext
         audio = app.getSystemService(AudioManager::class.java)
-        tts = TextToSpeech(app) { status ->
-            if (status != TextToSpeech.SUCCESS) return@TextToSpeech
-            val t = tts ?: return@TextToSpeech
-            val r = t.setLanguage(Locale("es", "MX"))
-            if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) t.setLanguage(Locale("es"))
+        // Preferimos el motor de Google (los de algunas marcas no traen español)
+        val google = "com.google.android.tts"
+        val hasGoogle = runCatching { app.packageManager.getPackageInfo(google, 0) }.isSuccess
+        val listener = TextToSpeech.OnInitListener { st ->
+            if (st != TextToSpeech.SUCCESS) {
+                status.value = "Error: no arrancó el motor de voz. Instala \"Servicios de voz de Google\" desde Play Store."
+                return@OnInitListener
+            }
+            val t = tts ?: return@OnInitListener
+            var r = t.setLanguage(Locale("es", "MX"))
+            if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) r = t.setLanguage(Locale("es"))
+            val lang = if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED)
+                "sin español (hablará en otro idioma)" else "español"
+            status.value = "Lista · ${t.defaultEngine.substringAfterLast('.')} · $lang"
             t.setAudioAttributes(attrs)
             t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(id: String?) {}
@@ -48,6 +60,7 @@ object Speaker {
             pending.forEach { say(it) }
             pending.clear()
         }
+        tts = if (hasGoogle) TextToSpeech(app, listener, google) else TextToSpeech(app, listener)
     }
 
     /** Dice un aviso si los avisos por voz están activos. */
@@ -58,12 +71,12 @@ object Speaker {
 
     fun say(text: String) {
         val t = tts
-        if (t == null || !ready) { pending.add(text); return }
+        if (t == null || !ready) { if (pending.size < 10) pending.add(text); return }
         val a = audio ?: return
         val req = focus ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
             .setAudioAttributes(attrs).build().also { focus = it }
         a.requestAudioFocus(req)
-        t.speak(text, TextToSpeech.QUEUE_ADD, null, "alert-${System.nanoTime()}")
+        t.speak(text.take(400), TextToSpeech.QUEUE_ADD, null, "say-${System.nanoTime()}")
     }
 
     private fun release() {

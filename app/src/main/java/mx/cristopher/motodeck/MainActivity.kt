@@ -21,6 +21,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         RideState.init(this)
+        RideState.sessionActive.value = true
+        Speaker.init(this)
 
         // Pantalla siempre prendida y visible aunque el cel esté bloqueado
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -38,6 +40,7 @@ class MainActivity : ComponentActivity() {
                         onOpenSettings = { screen = "settings" },
                         onOpenTelemetry = { screen = "telemetry" },
                         onOpenNearby = { screen = "nearby" },
+                        onExit = { exitApp() },
                     )
                 }
 
@@ -51,6 +54,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** Cierra todo: guarda la grabación, deja de compartir, deja de hablar y sale. */
+    private fun exitApp() {
+        RideState.sessionActive.value = false
+        if (TripRecorder.recording.value) RecordingService.stop(this)
+        if (LiveShare.active.value) RecordingService.stopShare(this)
+        RideState.controller?.transportControls?.pause()
+        finishAndRemoveTask()
     }
 
     override fun onStart() {
