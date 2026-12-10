@@ -82,7 +82,8 @@ fun SettingsScreen(onBack: () -> Unit) {
         ToggleRow("Avisar topes y baches", Prefs.bumpAlerts(ctx)) { Prefs.setBumpAlerts(ctx, it) }
         Hint(
             "Los aprende solo cuando los pasas: ${bumps.size} detectados, ${bumps.count { it.confirmed }} confirmados " +
-                "(pasaste 2+ veces o golpe fuerte). En el mapa: rojo = confirmado, gris = por confirmar."
+                "(sentidos en 2+ pasadas). Solo avisa si el tope está en tu misma calle y dirección. " +
+                "Si pasas por uno y no hay golpe, se corrige solo y lo borra. En el mapa: rojo = confirmado, gris = por confirmar."
         )
         if (bumps.isNotEmpty()) {
             Button(

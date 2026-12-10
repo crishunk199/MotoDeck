@@ -366,7 +366,7 @@ private fun RetroHeader() {
         Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("> MOTODECK v0.6", color = Deck.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+        Text("> MOTODECK v0.7", color = Deck.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.weight(1f))
         Text("$time  BAT $battery%", color = Deck.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
     }

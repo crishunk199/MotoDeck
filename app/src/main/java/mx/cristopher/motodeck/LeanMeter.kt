@@ -54,6 +54,7 @@ object LeanMeter : SensorEventListener {
     private var slowLean = 0f      // inclinación muy suavizada, solo para récords
     private var accMagF = 9.81f    // magnitud promedio del acelerómetro
     private var vibVar = 0f        // varianza de la vibración
+    private var vertF = 0f         // aceleración vertical filtrada (para topes)
     private var lastAccNs = 0L
     private var lastGyroNs = 0L
 
@@ -111,8 +112,13 @@ object LeanMeter : SensorEventListener {
                 val mag = sqrt(e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2])
                 accMagF += (mag - accMagF) * alpha(dt, 0.5f)
                 val dev = mag - accMagF
-                // Topes: un golpe que sobresale mucho de la vibración normal (se revisa antes de sumarlo)
-                Bumps.onAccel(dev, sqrt(vibVar))
+                // Topes: aceleración vertical (sobre el eje "arriba" de la moto si ya está calibrado),
+                // con paso bajo ~10 Hz para quitar la vibración del motor y dejar los golpes de suspensión
+                val vertRaw = if (calibrated.value) {
+                    e.values[0] * up[0] + e.values[1] * up[1] + e.values[2] * up[2] - norm(gravAvg)
+                } else dev
+                vertF += (vertRaw - vertF) * alpha(dt, 0.016f)
+                Bumps.onVertical(vertF, dt, e.timestamp)
                 vibVar += (dev * dev - vibVar) * alpha(dt, 1.0f)
                 vibration.value = sqrt(vibVar)
                 // Autocalibración: parado (<2 km/h) durante 3 s
