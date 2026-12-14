@@ -25,9 +25,11 @@ object RideBrain {
         LeanMeter.start(ctx, "brain") // sensores para detectar topes
 
         job = activity.lifecycleScope.launch {
+            launch { Roads.init(ctx) }
             LocationHub.location.collect { loc ->
                 if (loc == null) return@collect
-                Bumps.onLocation(ctx, loc)
+                Roads.onLocation(loc)        // primero: ¿en qué calle voy?
+                Bumps.onLocation(ctx, loc)   // luego: topes de ESA calle
                 RestReminder.onLocation(ctx, loc)
                 val now = System.currentTimeMillis()
                 if (now - lastSunMs > 10 * 60_000) {

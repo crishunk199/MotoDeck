@@ -36,6 +36,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +50,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val hasAccess by RideState.hasNotificationAccess.collectAsState()
     val voiceMode by RideState.voiceMode.collectAsState()
 
@@ -80,10 +83,25 @@ fun SettingsScreen(onBack: () -> Unit) {
 
         val bumps by Bumps.list.collectAsState()
         ToggleRow("Avisar topes y baches", Prefs.bumpAlerts(ctx)) { Prefs.setBumpAlerts(ctx, it) }
+        val roadsStatus by Roads.status.collectAsState()
+        val roadsDownloading by Roads.downloading.collectAsState()
+        val roadsReady by Roads.graphFlow.collectAsState()
+        Status(roadsReady != null, "Calles: $roadsStatus")
+        Button(
+            onClick = { scope.launch { Roads.download(ctx) } },
+            enabled = !roadsDownloading,
+            colors = ButtonDefaults.buttonColors(containerColor = Deck.Playlist),
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(if (roadsDownloading) "Descargando…" else if (roadsReady == null) "Descargar calles de Huejutla" else "Actualizar calles", color = Deck.Text) }
         Hint(
-            "Los aprende solo cuando los pasas: ${bumps.size} detectados, ${bumps.count { it.confirmed }} confirmados " +
-                "(sentidos en 2+ pasadas). Solo avisa si el tope está en tu misma calle y dirección. " +
-                "Si pasas por uno y no hay golpe, se corrige solo y lo borra. En el mapa: rojo = confirmado, gris = por confirmar."
+            "Necesario para los topes: con las calles, la app sabe en qué calle y sentido vas (map matching) " +
+                "y cada tope queda amarrado a su calle. Así no te avisa los de la calle de al lado. " +
+                "También trae los topes que ya están marcados en OpenStreetMap. Hazlo con WiFi."
+        )
+        Hint(
+            "${bumps.count { it.confirmed }} confirmados · ${bumps.count { it.assigned && !it.confirmed }} por confirmar · " +
+                "${bumps.count { !it.assigned }} sin calle. En el mapa: rojo = confirmado (avisa), naranja = 1 pasada, " +
+                "gris = sin calle segura (nunca avisa). Si pasas por uno y no hay golpe 3 veces seguidas, se borra solo."
         )
         if (bumps.isNotEmpty()) {
             Button(

@@ -100,6 +100,23 @@ class MapMatcherTest {
     }
 
     @Test
+    fun `cuando de verdad doblas, si cambia de calle`() {
+        val g = graph()
+        val mm = MapMatcher(g)
+        val rnd = Random(7)
+        var t = 0
+        // Por A hacia el este hasta la esquina de x=100
+        for (x in 20..100 step 10) mm.update(fix(g, x + rnd.nextDouble(-3.0, 3.0), rnd.nextDouble(-3.0, 3.0), t++, bearing = 90.0))
+        // Doblas a la izquierda (norte) por la transversal
+        for (y in 10..30 step 10) mm.update(fix(g, 100 + rnd.nextDouble(-3.0, 3.0), y.toDouble(), t++, bearing = 0.0))
+        // Y sigues por B hacia el este
+        var m: Match? = null
+        for (x in 110..180 step 10) m = mm.update(fix(g, x.toDouble(), 30 + rnd.nextDouble(-3.0, 3.0), t++, bearing = 90.0))
+        assertEquals("Calle B", g.edges[m!!.edge].name)
+        assertTrue(m.confidence > 0.8)
+    }
+
+    @Test
     fun `en calle no mapeada se calla`() {
         val g = graph()
         val mm = MapMatcher(g)

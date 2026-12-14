@@ -32,6 +32,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.geojson.LineString
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
@@ -154,9 +156,33 @@ fun MapPanel(
     LaunchedEffect(style, bumps) {
         val s = style ?: return@LaunchedEffect
         val confirmed = bumps.filter { it.confirmed }.map { Point.fromLngLat(it.lon, it.lat) }
-        val maybe = bumps.filterNot { it.confirmed }.map { Point.fromLngLat(it.lon, it.lat) }
+        val maybe = bumps.filter { it.assigned && !it.confirmed }.map { Point.fromLngLat(it.lon, it.lat) }
+        val loose = bumps.filter { !it.assigned }.map { Point.fromLngLat(it.lon, it.lat) }
         upsertCircles(s, "bumps-ok", confirmed, "#FF3D00", 7f)
-        upsertCircles(s, "bumps-maybe", maybe, "#9E9E9E", 4f)
+        upsertCircles(s, "bumps-maybe", maybe, "#FFA000", 5f)
+        upsertCircles(s, "bumps-loose", loose, "#9E9E9E", 3.5f)
+    }
+
+    // Tramo de calle donde el map matching dice que vas (para verificar que no se confunda)
+    val road by Roads.state.collectAsState()
+    val roadsReady by Roads.graphFlow.collectAsState()
+    LaunchedEffect(style, road?.match?.edge) {
+        val s = style ?: return@LaunchedEffect
+        val pts = road?.line.orEmpty().map { Point.fromLngLat(it.second, it.first) }
+        val fc = if (pts.size >= 2) FeatureCollection.fromFeature(Feature.fromGeometry(LineString.fromLngLats(pts)))
+        else FeatureCollection.fromFeatures(emptyList())
+        val src = s.getSourceAs<GeoJsonSource>("matched")
+        if (src != null) src.setGeoJson(fc)
+        else {
+            s.addSource(GeoJsonSource("matched", fc))
+            s.addLayer(
+                LineLayer("matched-layer", "matched").withProperties(
+                    PropertyFactory.lineColor("#00E5FF"),
+                    PropertyFactory.lineWidth(7f),
+                    PropertyFactory.lineOpacity(0.55f),
+                )
+            )
+        }
     }
     LaunchedEffect(style, pois) {
         val s = style ?: return@LaunchedEffect
@@ -290,6 +316,31 @@ fun MapPanel(
                 .padding(horizontal = 10.dp, vertical = 6.dp),
         )
 
+        // Calle detectada por el map matching
+        val (roadTxt, roadCol) = when {
+            roadsReady == null -> "🛣️ Descarga las calles en Ajustes" to Deck.Accent
+            road == null -> "🛣️ Buscando calle…" to Deck.TextDim
+            road!!.offNetwork -> "🛣️ Calle no mapeada · sin avisos" to Deck.Accent
+            else -> {
+                val c = ((road!!.match?.confidence ?: 0.0) * 100).roundToInt()
+                "🛣️ ${road!!.street} · $c%" to if (c >= 80) Deck.Text else Deck.Accent
+            }
+        }
+        Text(
+            roadTxt,
+            color = if (Deck.retro) roadCol else Color.White,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(start = 10.dp, top = 50.dp, end = 60.dp)
+                .clip(RoundedCornerShape(if (Deck.retro) 4.dp else 12.dp))
+                .background(Deck.Card.copy(alpha = 0.88f))
+                .deckBorder(RoundedCornerShape(4.dp))
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+        )
+
         // Botón de salir
         Box(
             Modifier
@@ -309,7 +360,7 @@ fun MapPanel(
         val live by LiveShare.active.collectAsState()
         val weather by Weather.now.collectAsState()
         Column(
-            Modifier.align(Alignment.TopEnd).padding(top = 48.dp, end = 10.dp),
+            Modifier.align(Alignment.TopEnd).padding(top = 92.dp, end = 10.dp),
             horizontalAlignment = Alignment.End,
         ) {
             val t = trip
