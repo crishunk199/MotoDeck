@@ -52,12 +52,17 @@ class MapMatcher(
     var offNetwork = false
         private set
 
+    /** Lo que diría el HMM en este segundo, sin el filtro de estabilidad. */
+    var raw: Match? = null
+        private set
+    private var pendingEdge = -1
+
     private var prev: List<Pair<Cand, Double>> = emptyList()
     private var prevFix: Fix? = null
     private var emptyCount = 0
 
     fun reset() {
-        prev = emptyList(); prevFix = null; match = null; emptyCount = 0; offNetwork = false
+        prev = emptyList(); prevFix = null; match = null; raw = null; emptyCount = 0; offNetwork = false; pendingEdge = -1
     }
 
     fun update(f: Fix): Match? {
@@ -67,7 +72,7 @@ class MapMatcher(
 
         if (cands.isEmpty()) {
             emptyCount++
-            if (emptyCount >= 3) { offNetwork = true; match = null; prev = emptyList() }
+            if (emptyCount >= 3) { offNetwork = true; match = null; raw = null; prev = emptyList() }
             prevFix = f
             return match
         }
@@ -107,8 +112,26 @@ class MapMatcher(
         val (best, _) = prev.first()
         // Confianza del TRAMO (suma de ambos sentidos del mismo tramo)
         val conf = prev.filter { it.first.edge == best.edge }.sumOf { exp(it.second) }.coerceAtMost(1.0)
-        match = Match(best.edge, best.offset, best.dir, conf, best.dist)
+        val r = Match(best.edge, best.offset, best.dir, conf, best.dist)
+        raw = r
+        match = stabilize(r)
         return match
+    }
+
+    /**
+     * Estabilidad: seguir por la misma calle (el tramo que continúa derecho) es inmediato;
+     * cambiar a otra calle requiere 2 lecturas seguidas. Mientras duda, baja la confianza
+     * para que no se avise nada. Evita que un salto de GPS de 1 segundo en una esquina
+     * te "mande" a la calle de al lado.
+     */
+    private fun stabilize(r: Match): Match {
+        val s = match ?: return r.also { pendingEdge = -1 }
+        if (r.edge == s.edge) { pendingEdge = -1; return r }
+        val next = HazardLogic.continuation(g, g.edges[s.edge], s.dir)
+        if (next != null && next.first.id == r.edge && next.second == r.dir) { pendingEdge = -1; return r }
+        if (pendingEdge == r.edge) { pendingEdge = -1; return r }
+        pendingEdge = r.edge
+        return s.copy(confidence = s.confidence * 0.5)
     }
 
     private fun candidates(f: Fix, sigma: Double, radius: Double): List<Cand> {
