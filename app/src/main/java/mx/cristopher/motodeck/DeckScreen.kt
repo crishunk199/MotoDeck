@@ -110,7 +110,10 @@ fun DeckScreen(
     }
     val locationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { result -> hasLocation = result.values.any { it } }
+    ) { result ->
+        hasLocation = result.values.any { it }
+        if (hasLocation) RideBrain.onLocationPermission(ctx)
+    }
     LaunchedEffect(Unit) {
         if (!hasLocation) {
             locationLauncher.launch(

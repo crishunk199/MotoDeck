@@ -3,6 +3,8 @@ package mx.cristopher.motodeck
 import android.content.Context
 import android.location.Location
 import android.location.LocationManager
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import kotlinx.coroutines.flow.MutableStateFlow
 import mx.cristopher.motodeck.roads.EdgeHazard
@@ -60,7 +62,9 @@ object Bumps {
     private var file: File? = null
     private var nextId = 1L
 
-    // detección
+    private val main = Handler(Looper.getMainLooper())
+
+    // detección (corre en el hilo de sensores)
     private var rms2 = 1f
     private var lastPeakNs = 0L
     private var pending = false
@@ -130,7 +134,10 @@ object Bumps {
 
     private fun alpha(dt: Float, tau: Float) = 1f - exp(-dt / tau)
 
-    /** ~200 veces por segundo: aceleración vertical filtrada (m/s², sin gravedad). */
+    /**
+     * ~200 veces por segundo, desde el hilo de sensores: aceleración vertical filtrada
+     * (m/s², sin gravedad). Solo detecta; el golpe se registra en el hilo principal.
+     */
     fun onVertical(v: Float, dtS: Float, tsNs: Long) {
         val a = abs(v)
         rms2 += (v * v - rms2) * alpha(dtS, 2f)
@@ -138,13 +145,13 @@ object Bumps {
 
         if (pending && tsNs - firstPeakNs > 700_000_000L) {
             pending = false
-            if (firstPeakVal > thr * 1.6f) event(BumpKind.BACHE, firstPeakVal)
+            if (firstPeakVal > thr * 1.6f) postEvent(BumpKind.BACHE, firstPeakVal)
         }
         if (a > thr && tsNs - lastPeakNs > 100_000_000L) {
             val gap = tsNs - firstPeakNs
             if (pending && gap in 120_000_000L..700_000_000L) {
                 pending = false
-                event(BumpKind.TOPE, maxOf(firstPeakVal, a))
+                postEvent(BumpKind.TOPE, maxOf(firstPeakVal, a))
             } else {
                 pending = true
                 firstPeakNs = tsNs
@@ -152,6 +159,10 @@ object Bumps {
             }
             lastPeakNs = tsNs
         }
+    }
+
+    private fun postEvent(kind: BumpKind, peak: Float) {
+        main.post { event(kind, peak) }
     }
 
     private fun event(kind: BumpKind, peak: Float) {

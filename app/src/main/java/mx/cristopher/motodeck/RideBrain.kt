@@ -23,6 +23,8 @@ object RideBrain {
         NightMode.updateSun()
         NightMode.start(ctx)
         LeanMeter.start(ctx, "brain") // sensores para detectar topes
+        // GPS propio: así los avisos siguen aunque estés en Ajustes o en "Cerca de mí"
+        LocationHub.start(ctx, "brain")
 
         job = activity.lifecycleScope.launch {
             launch { Roads.init(ctx) }
@@ -41,7 +43,13 @@ object RideBrain {
         }
     }
 
+    /** Llamar cuando el usuario acaba de dar el permiso de ubicación. */
+    fun onLocationPermission(ctx: android.content.Context) {
+        if (job != null) LocationHub.start(ctx, "brain")
+    }
+
     fun stop() {
+        LocationHub.stop("brain")
         job?.cancel()
         job = null
         NightMode.stop()

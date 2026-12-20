@@ -3,6 +3,8 @@ name: Compilar APK
 on:
   push:
     branches: [main]
+  # En los pull requests solo se prueba y compila; el APK se publica únicamente desde main
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -29,11 +31,21 @@ jobs:
       - name: Compilar
         run: gradle assembleDebug --no-daemon --stacktrace
 
+      # En un pull request, el APK queda como archivo descargable de la corrida (para probarlo antes de unir)
+      - name: Guardar APK de prueba
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: MotoDeck-prueba
+          path: app/build/outputs/apk/debug/app-debug.apk
+
       - name: Renombrar APK
+        if: github.event_name != 'pull_request'
         run: cp app/build/outputs/apk/debug/app-debug.apk MotoDeck.apk
 
       # Publica el APK en "Releases" con un link fijo de descarga
       - name: Publicar APK
+        if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ultima

@@ -88,6 +88,7 @@ object Prefs {
     fun setNightAuto(ctx: Context, v: Boolean) {
         setFlag(ctx, "night_auto", v)
         NightMode.enabled.value = v
+        NightMode.recompute() // que se note al instante, sin esperar al sensor de luz
     }
 
     // --- Playlists (2 botones) ---
