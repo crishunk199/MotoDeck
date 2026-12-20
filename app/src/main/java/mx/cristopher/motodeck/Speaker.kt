@@ -79,6 +79,15 @@ object Speaker {
         t.speak(text.take(400), TextToSpeech.QUEUE_ADD, null, "say-${System.nanoTime()}")
     }
 
+    val isSpeaking get() = tts?.isSpeaking == true
+
+    /** Calla lo que esté diciendo (para escuchar al asistente). */
+    fun stop() {
+        pending.clear()
+        tts?.stop()
+        release()
+    }
+
     private fun release() {
         if (tts?.isSpeaking == true) return
         focus?.let { audio?.abandonAudioFocusRequest(it) }

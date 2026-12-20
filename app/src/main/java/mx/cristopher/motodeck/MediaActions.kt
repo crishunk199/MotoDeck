@@ -12,7 +12,8 @@ import android.view.KeyEvent
 /** Acciones de los botones de música. */
 object MediaActions {
 
-    fun playPause(ctx: Context) {
+    /** [forcePlay]: solo reproducir (para el asistente: "pon música" nunca pausa). */
+    fun playPause(ctx: Context, forcePlay: Boolean = false) {
         val c = RideState.controller
         if (c == null) {
             // No hay reproductor activo: mandamos la tecla "play" como unos audífonos.
@@ -20,8 +21,12 @@ object MediaActions {
             mediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PLAY)
             return
         }
-        if (c.playbackState?.state == PlaybackState.STATE_PLAYING) c.transportControls.pause()
+        if (c.playbackState?.state == PlaybackState.STATE_PLAYING) { if (!forcePlay) c.transportControls.pause() }
         else c.transportControls.play()
+    }
+
+    fun pause(ctx: Context) {
+        RideState.controller?.transportControls?.pause() ?: mediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PAUSE)
     }
 
     fun next(ctx: Context) {

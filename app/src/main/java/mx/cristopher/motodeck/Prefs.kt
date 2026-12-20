@@ -82,6 +82,9 @@ object Prefs {
     fun setRainAlerts(ctx: Context, v: Boolean) = setFlag(ctx, "alerts_rain", v)
     fun restAlerts(ctx: Context) = flag(ctx, "alerts_rest")
     fun setRestAlerts(ctx: Context, v: Boolean) = setFlag(ctx, "alerts_rest", v)
+    /** Seguir avisando (topes, lluvia, descanso) con la pantalla apagada o en otra app. */
+    fun backgroundAlerts(ctx: Context) = flag(ctx, "alerts_background")
+    fun setBackgroundAlerts(ctx: Context, v: Boolean) = setFlag(ctx, "alerts_background", v)
     fun restMinutes(ctx: Context) = sp(ctx).getInt("rest_min", 90)
     fun setRestMinutes(ctx: Context, v: Int) = sp(ctx).edit().putInt("rest_min", v).apply()
     fun nightAuto(ctx: Context) = flag(ctx, "night_auto")

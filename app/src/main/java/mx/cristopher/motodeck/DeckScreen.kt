@@ -39,6 +39,8 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.VoiceOverOff
 import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.TextButton
@@ -154,11 +156,32 @@ fun DeckScreen(
         Prefs.setVoiceMode(ctx, nextMode)
     }
 
-    // Vertical: controles grandes arriba, luego chicos, luego playlists
+    // Asistente de voz: toca, habla ("pon música", "gasolinera cercana", "tope aquí"…)
+    val assistantPhase by Assistant.phase.collectAsState()
+    val heard by Assistant.heard.collectAsState()
+    val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) Assistant.listen(ctx)
+        else Toast.makeText(ctx, "Sin permiso del micrófono no puedo escucharte", Toast.LENGTH_SHORT).show()
+    }
+    val assistant = Key(
+        when (assistantPhase) {
+            Assistant.Phase.IDLE -> "Asistente"
+            Assistant.Phase.LISTENING -> heard.ifBlank { "Te escucho…" }
+            Assistant.Phase.THINKING -> heard.ifBlank { "…" }
+        },
+        if (assistantPhase == Assistant.Phase.IDLE) Icons.Filled.Mic else Icons.Filled.GraphicEq,
+        if (assistantPhase == Assistant.Phase.IDLE) Deck.Voice else Deck.Play,
+        weight = 1.3f,
+    ) {
+        if (Assistant.hasMicPermission(ctx)) Assistant.toggle(ctx)
+        else micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    // Vertical: controles grandes arriba, luego chicos, luego playlists con el asistente en medio
     val rows: List<Pair<Float, List<Key>>> = listOf(
         1.3f to listOf(prev, play, next),
         1f to listOf(volDown, volUp, readLast, voice),
-        0.9f to listOf(playlists[0], playlists[1]),
+        1f to listOf(playlists[0], assistant, playlists[1]),
     )
 
     Column(

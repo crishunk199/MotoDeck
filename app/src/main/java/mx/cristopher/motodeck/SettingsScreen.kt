@@ -80,6 +80,12 @@ fun SettingsScreen(onBack: () -> Unit) {
         // ---------- Avisos de manejo ----------
         Section("Avisos de manejo")
         ToggleRow("Avisos por voz (topes, lluvia, descanso)", Prefs.voiceAlerts(ctx)) { Prefs.setVoiceAlerts(ctx, it) }
+        ToggleRow("Seguir avisando con la pantalla apagada", Prefs.backgroundAlerts(ctx)) {
+            Prefs.setBackgroundAlerts(ctx, it)
+            if (it && LocationHub.hasPermission(ctx)) runCatching { RecordingService.startRide(ctx) }
+            if (!it) RecordingService.stopRide(ctx)
+        }
+        Hint("Deja una notificación fija de MotoDeck. Usa un poco más de batería; apágalo cuando no vayas en la moto con el botón de salir.")
 
         val bumps by Bumps.list.collectAsState()
         ToggleRow("Avisar topes y baches", Prefs.bumpAlerts(ctx)) { Prefs.setBumpAlerts(ctx, it) }
@@ -239,6 +245,25 @@ fun SettingsScreen(onBack: () -> Unit) {
         Status(connected, if (connected) "Lector de notificaciones conectado" else "Lector de notificaciones desconectado: revisa el permiso y la batería")
         Hint("Con el casco y audífonos Bluetooth, Spotify baja el volumen mientras te lee el mensaje. " +
             "El botón de voz de la pantalla principal cambia entre Voz off → Solo quién → Lee todo.")
+
+        // ---------- Asistente ----------
+        Section("Asistente de voz")
+        Hint(
+            "Toca el botón Asistente, espera el bip y habla. Ejemplos: \"pon música\", \"siguiente\", " +
+                "\"sube el volumen\", \"playlist uno\" (o el nombre que le pusiste), \"lee el mensaje\", " +
+                "\"¿quién me escribió?\", \"gasolinera cercana\", \"llévame a la vulcanizadora\", " +
+                "\"¿va a llover?\", \"graba el viaje\", \"¿cuántos kilómetros llevo?\", \"tope aquí\", " +
+                "\"no me leas los mensajes\", \"¿qué hora es?\"."
+        )
+        Hint(
+            "Para que funcione sin datos: Ajustes del cel › Google › Voz (o Reconocimiento de voz) › " +
+                "Reconocimiento de voz sin conexión › descarga Español (México)."
+        )
+        Button(
+            onClick = { Assistant.execute(ctx, mx.cristopher.motodeck.assistant.Command.Help) },
+            colors = ButtonDefaults.buttonColors(containerColor = Deck.Voice),
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Escuchar qué puedo pedirle") }
 
         // ---------- Apps ----------
         Section("¿De qué apps te aviso?")
