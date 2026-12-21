@@ -27,9 +27,6 @@ sealed class Command {
     data object StopRecording : Command()
     data object MarkBump : Command()
     data class SetVoice(val mode: VoiceLevel) : Command()
-    data object RadioOn : Command()
-    data object RadioOff : Command()
-    data class RadioSeek(val forward: Boolean) : Command()
     data object Help : Command()
     data object Cancel : Command()
     data class Unknown(val heard: String) : Command()
@@ -98,16 +95,6 @@ object VoiceCommands {
         // Mensajes
         if (has("quien me escribio", "quien escribio", "quien me hablo", "quien me mando", "quien era")) return Command.WhoWrote
         if (has("lee", "leeme", "leer", "mensaje", "mensajes", "que dice", "que me dijo", "que me dijeron", "whatsapp")) return Command.ReadLast
-
-        // Radio
-        if (has("radio", "estacion", "emisora")) {
-            return when {
-                has("apaga", "apagar", "quita", "deten", "para", "callate", "cierra") -> Command.RadioOff
-                has("anterior", "regresa", "atras") -> Command.RadioSeek(false)
-                has("siguiente", "otra", "cambia", "cambiale", "busca", "adelante") -> Command.RadioSeek(true)
-                else -> Command.RadioOn
-            }
-        }
 
         // Playlists: por número o por el nombre que le pusiste
         if (has("playlist", "lista")) {

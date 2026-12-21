@@ -36,12 +36,10 @@ class MainActivity : ComponentActivity() {
                     "settings" -> SettingsScreen(onBack = { screen = "deck" })
                     "telemetry" -> TelemetryScreen(onBack = { screen = "deck" })
                     "nearby" -> NearbyScreen(onBack = { screen = "deck" })
-                    "radio" -> RadioScreen(onBack = { screen = "deck" })
                     else -> DeckScreen(
                         onOpenSettings = { screen = "settings" },
                         onOpenTelemetry = { screen = "telemetry" },
                         onOpenNearby = { screen = "nearby" },
-                        onOpenRadio = { screen = "radio" },
                         onExit = { exitApp() },
                     )
                 }
@@ -65,7 +63,6 @@ class MainActivity : ComponentActivity() {
         if (TripRecorder.recording.value) RecordingService.stop(this)
         if (LiveShare.active.value) RecordingService.stopShare(this)
         RecordingService.stopRide(this)
-        Radio.turnOff(this)
         RideState.controller?.transportControls?.pause()
         finishAndRemoveTask()
     }

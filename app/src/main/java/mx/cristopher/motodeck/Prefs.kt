@@ -94,12 +94,6 @@ object Prefs {
         NightMode.recompute() // que se note al instante, sin esperar al sensor de luz
     }
 
-    // --- Radio ---
-    fun radioFreq(ctx: Context) = sp(ctx).getFloat("radio_freq", 96.5f)
-    fun setRadioFreq(ctx: Context, v: Float) = sp(ctx).edit().putFloat("radio_freq", v).apply()
-    fun radioHost(ctx: Context) = flag(ctx, "radio_host")
-    fun setRadioHost(ctx: Context, v: Boolean) = setFlag(ctx, "radio_host", v)
-
     // --- Playlists (2 botones) ---
     fun playlistName(ctx: Context, slot: Int): String =
         sp(ctx).getString("pl_name_$slot", null) ?: "Playlist ${slot + 1}"

@@ -62,10 +62,6 @@ dependencies {
     // Mapa: MapLibre + OpenFreeMap (gratis, sin clave, con descarga sin datos)
     implementation("org.maplibre.gl:android-sdk:13.7.1")
 
-    // Radio por internet
-    implementation("androidx.media3:media3-exoplayer:1.4.1")
-    implementation("androidx.media3:media3-exoplayer-hls:1.4.1")
-
     // Pruebas en la computadora (map matching, topes)
     testImplementation("junit:junit:4.13.2")
 }
