@@ -44,6 +44,7 @@ object Deck {
     val Key get() = if (retro) RetroPanel else Color(0xFF262633)
     val Play get() = if (retro) Phosphor else Color(0xFF1DB954)
     val Accent get() = if (retro) Amber else Color(0xFFFF8A00)
+    val Assistant get() = if (retro) Amber else Color(0xFF2962FF)
     val Voice get() = if (retro) Color(0xFF12401F) else Color(0xFF7C4DFF)
     val Playlist get() = if (retro) RetroPanel else Color(0xFF00897B)
     val Danger get() = if (retro) Color(0xFFFF5A3C) else Color(0xFFD32F2F)

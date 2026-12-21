@@ -2,6 +2,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("app.cash.paparazzi")
 }
 
 android {
@@ -60,6 +61,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.5")
     // Mapa: MapLibre + OpenFreeMap (gratis, sin clave, con descarga sin datos)
     implementation("org.maplibre.gl:android-sdk:13.7.1")
+    // "Oye Moto" y respuestas sin internet: reconocimiento de voz offline (Vosk, Apache 2.0)
+    implementation("com.alphacephei:vosk-android:0.3.75")
 
     // Pruebas en la computadora (map matching, topes)
     testImplementation("junit:junit:4.13.2")

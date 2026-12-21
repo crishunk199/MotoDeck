@@ -1,7 +1,9 @@
 package mx.cristopher.motodeck
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
 import android.location.GnssStatus
 import android.location.Location
 import android.location.LocationListener
@@ -71,7 +73,14 @@ object LocationHub {
         }
     }
 
+    fun hasPermission(ctx: Context) =
+        ctx.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ctx.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
     fun start(ctx: Context, owner: String) {
+        // Sin permiso no se registra el dueño: si no, al dar el permiso después
+        // el GPS ya no arrancaría (habría un "dueño" pero ningún listener)
+        if (!hasPermission(ctx)) return
         val wasIdle = owners.isEmpty()
         owners.add(owner)
         if (!wasIdle) return

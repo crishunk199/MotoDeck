@@ -3,6 +3,8 @@ name: Compilar APK
 on:
   push:
     branches: [main]
+  # En los pull requests solo se prueba y compila; el APK se publica únicamente desde main
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -17,23 +19,55 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
 
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
 
-      - name: Pruebas (map matching y topes)
-        run: gradle testDebugUnitTest --no-daemon
+      # Pruebas (map matching, topes, asistente) y capturas de pantalla del diseño
+      - name: Pruebas y capturas
+        run: gradle recordPaparazziDebug --no-daemon
+
+      - name: Guardar capturas
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturas
+          path: app/src/test/snapshots/images
+          if-no-files-found: ignore
+
+      # Las capturas también quedan en la rama "capturas" para verlas directo en GitHub
+      - name: Publicar capturas en la rama capturas
+        if: github.event_name == 'pull_request'
+        run: |
+          set -e
+          mkdir -p /tmp/capturas && cp app/src/test/snapshots/images/*.png /tmp/capturas/
+          cd /tmp/capturas
+          git init -q -b capturas
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add . && git commit -q -m "Capturas de ${{ github.sha }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" capturas
 
       - name: Compilar
         run: gradle assembleDebug --no-daemon --stacktrace
 
+      # En un pull request, el APK queda como archivo descargable de la corrida (para probarlo antes de unir)
+      - name: Guardar APK de prueba
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: MotoDeck-prueba
+          path: app/build/outputs/apk/debug/app-debug.apk
+
       - name: Renombrar APK
+        if: github.event_name != 'pull_request'
         run: cp app/build/outputs/apk/debug/app-debug.apk MotoDeck.apk
 
       # Publica el APK en "Releases" con un link fijo de descarga
       - name: Publicar APK
+        if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ultima

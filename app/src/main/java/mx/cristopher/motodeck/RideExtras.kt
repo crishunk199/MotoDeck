@@ -152,7 +152,7 @@ object NightMode : SensorEventListener {
         recompute()
     }
 
-    private fun recompute() {
+    fun recompute() {
         isNight.value = enabled.value && (sunDown || dark)
     }
 

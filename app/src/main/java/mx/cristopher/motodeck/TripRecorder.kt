@@ -165,10 +165,69 @@ object TripRecorder {
         tripsVersion.value++
     }
 
-    fun listTrips(ctx: Context): List<TripSummary> =
-        tripsDir(ctx).listFiles { f -> f.name.endsWith(".json") }.orEmpty()
+    fun listTrips(ctx: Context): List<TripSummary> {
+        recoverOrphans(tripsDir(ctx))
+        return tripsDir(ctx).listFiles { f -> f.name.endsWith(".json") }.orEmpty()
             .mapNotNull { runCatching { TripSummary.fromJson(it.readText()) }.getOrNull() }
             .sortedByDescending { it.startMs }
+    }
+
+    /**
+     * Si Android cerró la app a media grabación, el CSV quedó sin resumen (JSON) ni GPX
+     * y el viaje no aparecía en la lista. Aquí se rearma desde el CSV.
+     */
+    private fun recoverOrphans(d: File) {
+        val currentId = if (recording.value) current.value?.id else null
+        d.listFiles { f -> f.name.endsWith(".csv") }.orEmpty().forEach { csvFile ->
+            val id = csvFile.nameWithoutExtension
+            if (id == currentId || File(d, "$id.json").exists()) return@forEach
+            val s = runCatching { summaryFromCsv(id, csvFile) }.getOrNull()
+            if (s == null || s.points < 2) { csvFile.delete(); return@forEach }
+            runCatching {
+                File(d, "$id.json").writeText(s.toJson())
+                writeGpx(csvFile, File(d, "$id.gpx"), id)
+            }
+        }
+    }
+
+    private fun summaryFromCsv(id: String, f: File): TripSummary? {
+        var first = 0L; var lastT = 0L; var points = 0
+        var dist = 0.0; var moving = 0L; var maxKmh = 0f
+        var minAlt = Double.NaN; var maxAlt = Double.NaN
+        var leanL = 0f; var leanR = 0f
+        var pLat = Double.NaN; var pLon = Double.NaN; var pT = 0L
+        f.bufferedReader().useLines { lines ->
+            lines.drop(1).forEach { line ->
+                val c = line.split(",")
+                if (c.size < 10) return@forEach
+                val t = runCatching { iso.parse(c[0])?.time }.getOrNull() ?: return@forEach
+                val lat = c[1].toDoubleOrNull() ?: return@forEach
+                val lon = c[2].toDoubleOrNull() ?: return@forEach
+                val kmh = c[4].toFloatOrNull() ?: 0f
+                if (first == 0L) first = t
+                lastT = t
+                points++
+                maxKmh = maxOf(maxKmh, kmh)
+                c[3].toDoubleOrNull()?.let { a ->
+                    minAlt = if (minAlt.isNaN()) a else minOf(minAlt, a)
+                    maxAlt = if (maxAlt.isNaN()) a else maxOf(maxAlt, a)
+                }
+                c[7].toFloatOrNull()?.let { l -> if (l > leanR) leanR = l; if (-l > leanL) leanL = -l }
+                if (!pLat.isNaN() && kmh > 3f) {
+                    val dd = Geo.distance(pLat, pLon, lat, lon)
+                    if (dd < 200f) dist += dd
+                    moving += ((t - pT) / 1000).coerceIn(0, 5)
+                }
+                pLat = lat; pLon = lon; pT = t
+            }
+        }
+        if (points == 0) return null
+        return TripSummary(
+            id = id, startMs = first, durationS = (lastT - first) / 1000, movingS = moving,
+            distanceM = dist, maxKmh = maxKmh, maxLeanL = leanL, maxLeanR = leanR,
+            points = points, minAltM = minAlt, maxAltM = maxAlt,
+        )
+    }
 
     fun delete(ctx: Context, id: String) {
         listOf("csv", "gpx", "json").forEach { File(tripsDir(ctx), "$id.$it").delete() }

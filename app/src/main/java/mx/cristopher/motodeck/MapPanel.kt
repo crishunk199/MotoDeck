@@ -31,6 +31,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.style.TextOverflow
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.geojson.LineString
@@ -90,8 +94,6 @@ private val HUEJUTLA = LatLng(21.1406, -98.4194)
 fun MapPanel(
     hasLocationPermission: Boolean,
     modifier: Modifier = Modifier,
-    onOpenNearby: () -> Unit = {},
-    onExit: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -283,123 +285,149 @@ fun MapPanel(
         }
     }
 
-    Box(modifier) {
-        AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
-
-        // Indicador de GPS: precisión y velocidad
-        val fix = lastFix
-        val (statusText, statusColor) = when {
-            !hasLocationPermission -> "Sin permiso de ubicación" to Deck.Danger
-            !gpsEnabled -> "Prende la ubicación del cel" to Deck.Danger
-            !precise -> "Activa 'ubicación precisa'" to Deck.Accent
-            fix == null -> "Buscando GPS… satélites $satsUsed/$satsSeen" to Deck.Accent
-            fix.provider != LocationManager.GPS_PROVIDER ->
-                "Aproximada · satélites $satsUsed/$satsSeen" to Deck.Accent
-            else -> {
-                val ageS = ((nowMs - fix.time) / 1000).coerceAtLeast(0)
-                val kmh = if (fix.hasSpeed()) (fix.speed * 3.6f).roundToInt() else 0
-                if (ageS > 10) "Sin señal hace ${ageS}s · sat $satsUsed/$satsSeen" to Deck.Accent
-                else "GPS ±${fix.accuracy.roundToInt()} m · $kmh km/h · #$updates" to Deck.Play
-            }
-        }
-        Text(
-            statusText,
-            color = if (Deck.retro) statusColor else Color.White,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(10.dp)
-                .clip(RoundedCornerShape(if (Deck.retro) 4.dp else 12.dp))
-                .background(if (Deck.retro) Deck.Background.copy(alpha = 0.85f) else statusColor.copy(alpha = 0.85f))
-                .deckBorder(RoundedCornerShape(4.dp))
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-        )
-
-        // Calle detectada por el map matching
-        val (roadTxt, roadCol) = when {
-            roadsReady == null -> "🛣️ Descarga las calles en Ajustes" to Deck.Accent
-            road == null -> "🛣️ Buscando calle…" to Deck.TextDim
-            road!!.offNetwork -> "🛣️ Calle no mapeada · sin avisos" to Deck.Accent
-            else -> {
-                val c = ((road!!.match?.confidence ?: 0.0) * 100).roundToInt()
-                "🛣️ ${road!!.street} · $c%" to if (c >= 80) Deck.Text else Deck.Accent
-            }
-        }
-        Text(
-            roadTxt,
-            color = if (Deck.retro) roadCol else Color.White,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(start = 10.dp, top = 50.dp, end = 60.dp)
-                .clip(RoundedCornerShape(if (Deck.retro) 4.dp else 12.dp))
-                .background(Deck.Card.copy(alpha = 0.88f))
-                .deckBorder(RoundedCornerShape(4.dp))
-                .padding(horizontal = 10.dp, vertical = 5.dp),
-        )
-
-        // Botón de salir
-        Box(
-            Modifier
-                .align(Alignment.TopEnd)
-                .padding(8.dp)
-                .size(40.dp)
-                .clip(RoundedCornerShape(if (Deck.retro) 6.dp else 20.dp))
-                .background(Deck.Card.copy(alpha = 0.92f))
-                .deckBorder(RoundedCornerShape(6.dp))
-                .clickable(onClick = onExit),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Icons.Filled.PowerSettingsNew, contentDescription = "Salir", tint = Deck.Danger, modifier = Modifier.size(24.dp))
-        }
-
-        // Chips: grabación, en vivo, clima
-        val live by LiveShare.active.collectAsState()
-        val weather by Weather.now.collectAsState()
-        Column(
-            Modifier.align(Alignment.TopEnd).padding(top = 92.dp, end = 10.dp),
-            horizontalAlignment = Alignment.End,
-        ) {
-            val t = trip
-            if (recording && t != null) {
-                MapChip(String.format(java.util.Locale.US, "● REC %.1f km", t.distanceM / 1000), Deck.Danger)
-            }
-            if (live) MapChip("📡 EN VIVO", Deck.Danger)
-            weather?.let { w ->
-                val temp = w.tempC?.let { "${it.roundToInt()}°" } ?: ""
-                val (txt, col) = when {
+    // ---- Lo que se dibuja encima del mapa ----
+    val live by LiveShare.active.collectAsState()
+    val weather by Weather.now.collectAsState()
+    val fix = lastFix
+    val gps = when {
+        !hasLocationPermission -> GpsBadge("Sin permiso de ubicación", GpsLevel.BAD)
+        !gpsEnabled -> GpsBadge("Prende la ubicación", GpsLevel.BAD)
+        !precise -> GpsBadge("Activa ubicación precisa", GpsLevel.WEAK)
+        fix == null -> GpsBadge("Buscando GPS · $satsUsed/$satsSeen sat", GpsLevel.WEAK)
+        fix.provider != LocationManager.GPS_PROVIDER -> GpsBadge("Aproximada · $satsUsed/$satsSeen sat", GpsLevel.WEAK)
+        (nowMs - fix.time) / 1000 > 10 -> GpsBadge("Sin señal hace ${(nowMs - fix.time) / 1000}s", GpsLevel.WEAK)
+        else -> GpsBadge("GPS ±${fix.accuracy.roundToInt()} m", GpsLevel.GOOD)
+    }
+    val street = when {
+        roadsReady == null -> "Descarga las calles en Ajustes"
+        road == null -> "Buscando calle…"
+        road!!.offNetwork -> "Calle no mapeada · sin avisos"
+        else -> road!!.street
+    }
+    val streetSure = road?.match?.confidence?.let { it >= 0.8 } == true && road?.offNetwork == false
+    val speed = if (fix != null && fix.provider == LocationManager.GPS_PROVIDER && fix.hasSpeed() &&
+        (nowMs - fix.time) < 5_000) (fix.speed * 3.6f).roundToInt() else null
+    val chips = buildList {
+        val t = trip
+        if (recording && t != null) add(String.format(java.util.Locale.US, "● REC %.1f km", t.distanceM / 1000) to Deck.Danger)
+        if (live) add("📡 EN VIVO" to Deck.Danger)
+        weather?.let { w ->
+            val temp = w.tempC?.let { "${it.roundToInt()}°" } ?: ""
+            add(
+                when {
                     w.raining -> "🌧️ $temp lloviendo" to Color(0xFF1565C0)
                     w.rainInMin != null -> "☔ $temp lluvia ~${w.rainInMin} min" to Color(0xFFEF6C00)
                     else -> "☀️ $temp" to Deck.Card
+                }.let { (a, b) -> a.trim() to b }
+            )
+        }
+    }
+
+    Box(modifier) {
+        AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
+        MapOverlay(
+            MapOverlayUi(gps, street, streetSure, speed, chips, live),
+            onToggleLive = { if (live) RecordingService.stopShare(ctx) else LiveShare.begin(ctx) },
+            onRecenter = {
+                val m = map
+                if (m != null) {
+                    following = true
+                    val target = lastFix?.let { LatLng(it.latitude, it.longitude) } ?: HUEJUTLA
+                    m.animateCamera(CameraUpdateFactory.newLatLngZoom(target, 16.0), 600)
                 }
-                MapChip(txt.trim(), col)
-            }
-        }
-
-        // Botones: cerca de mí y viaje en vivo
-        Row(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
-            MapButton("🔧", "Cerca") { onOpenNearby() }
-            Spacer(Modifier.width(8.dp))
-            MapButton(if (live) "⏹" else "📡", if (live) "Parar" else "En vivo") {
-                if (live) RecordingService.stopShare(ctx) else LiveShare.begin(ctx)
-            }
-        }
-
-        FloatingActionButton(
-            onClick = {
-                val m = map ?: return@FloatingActionButton
-                following = true
-                val target = lastFix?.let { LatLng(it.latitude, it.longitude) } ?: HUEJUTLA
-                m.animateCamera(CameraUpdateFactory.newLatLngZoom(target, 16.0), 600)
             },
-            containerColor = Deck.Card,
-            contentColor = Color.White,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp).size(52.dp),
+        )
+    }
+}
+
+enum class GpsLevel { GOOD, WEAK, BAD }
+data class GpsBadge(val text: String, val level: GpsLevel)
+
+/** Lo que va encima del mapa. Sin Android: se puede dibujar en pruebas. */
+data class MapOverlayUi(
+    val gps: GpsBadge,
+    val street: String,
+    val streetSure: Boolean,
+    /** km/h; null = sin dato confiable. */
+    val speed: Int?,
+    val chips: List<Pair<String, Color>>,
+    val live: Boolean,
+)
+
+/**
+ * Encima del mapa, solo lo que se lee de reojo:
+ *  - arriba a la izquierda, una franja con el GPS (punto de color) y la calle;
+ *  - arriba a la derecha, grabación / en vivo / clima;
+ *  - abajo a la izquierda, la velocidad en grande;
+ *  - abajo a la derecha, viaje en vivo y centrar el mapa.
+ */
+@Composable
+fun MapOverlay(ui: MapOverlayUi, onToggleLive: () -> Unit = {}, onRecenter: () -> Unit = {}) {
+    val pill = RoundedCornerShape(if (Deck.retro) 4.dp else 14.dp)
+    Box(Modifier.fillMaxSize()) {
+        // Franja de estado
+        Row(
+            Modifier
+                .align(Alignment.TopStart)
+                .padding(8.dp)
+                .fillMaxWidth(if (ui.chips.isEmpty()) 0.95f else 0.62f)
+                .clip(pill)
+                .background(Deck.Card.copy(alpha = 0.9f))
+                .deckBorder(pill)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Filled.MyLocation, contentDescription = "Centrar en mí")
+            val dot = when (ui.gps.level) {
+                GpsLevel.GOOD -> Deck.Play
+                GpsLevel.WEAK -> Deck.Accent
+                GpsLevel.BAD -> Deck.Danger
+            }
+            Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
+            Spacer(Modifier.width(8.dp))
+            Column {
+                Text(
+                    ui.street, color = if (ui.streetSure) Deck.Text else Deck.TextDim,
+                    fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Text(ui.gps.text, color = if (ui.gps.level == GpsLevel.GOOD) Deck.TextDim else dot, fontSize = 12.sp, maxLines = 1)
+            }
+        }
+
+        // Chips: grabación, en vivo, clima
+        Column(Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 8.dp), horizontalAlignment = Alignment.End) {
+            ui.chips.forEach { (t, c) -> MapChip(t, c) }
+        }
+
+        // Velocidad grande
+        Column(
+            Modifier
+                .align(Alignment.BottomStart)
+                .padding(8.dp)
+                .clip(pill)
+                .background(Deck.Card.copy(alpha = 0.9f))
+                .deckBorder(pill)
+                .padding(horizontal = 14.dp, vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(ui.speed?.toString() ?: "--", color = Deck.Text, fontSize = 38.sp, fontWeight = FontWeight.Bold, lineHeight = 40.sp)
+            Text("km/h", color = Deck.TextDim, fontSize = 12.sp, lineHeight = 12.sp)
+        }
+
+        // Botones del mapa
+        Row(Modifier.align(Alignment.BottomEnd).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            MapButton(if (ui.live) "⏹" else "📡", if (ui.live) "Parar" else "En vivo", onToggleLive)
+            Spacer(Modifier.width(8.dp))
+            Box(
+                Modifier
+                    .size(56.dp)
+                    .clip(pill)
+                    .background(Deck.Card.copy(alpha = 0.92f))
+                    .deckBorder(pill)
+                    .clickable(onClick = onRecenter),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.MyLocation, contentDescription = "Centrar en mí", tint = Deck.Text, modifier = Modifier.size(28.dp))
+            }
         }
     }
 }
@@ -425,10 +453,12 @@ private fun MapButton(emoji: String, label: String, onClick: () -> Unit) {
             .background(Deck.Card.copy(alpha = 0.92f))
             .deckBorder(RoundedCornerShape(6.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .height(56.dp)
+            .padding(horizontal = 12.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
     ) {
-        Text(emoji, fontSize = 20.sp)
+        Text(emoji, fontSize = 22.sp)
         Text(if (Deck.retro) label.uppercase() else label, color = Deck.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
 }

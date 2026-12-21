@@ -82,12 +82,25 @@ object Prefs {
     fun setRainAlerts(ctx: Context, v: Boolean) = setFlag(ctx, "alerts_rain", v)
     fun restAlerts(ctx: Context) = flag(ctx, "alerts_rest")
     fun setRestAlerts(ctx: Context, v: Boolean) = setFlag(ctx, "alerts_rest", v)
+    /** Seguir avisando (topes, lluvia, descanso) con la pantalla apagada o en otra app. */
+    fun backgroundAlerts(ctx: Context) = flag(ctx, "alerts_background")
+    fun setBackgroundAlerts(ctx: Context, v: Boolean) = setFlag(ctx, "alerts_background", v)
+    /** Al llegar un mensaje pregunta "¿Te lo leo?" / "¿Contestas?" y escucha la respuesta. */
+    fun autoConversation(ctx: Context) = flag(ctx, "auto_talk")
+    fun setAutoConversation(ctx: Context, v: Boolean) = setFlag(ctx, "auto_talk", v)
+    /** Escuchar "Oye Moto" todo el tiempo (sin internet). */
+    fun wakeWord(ctx: Context) = flag(ctx, "wake_word", false)
+    fun setWakeWord(ctx: Context, v: Boolean) = setFlag(ctx, "wake_word", v)
+    /** Grabar el viaje solo al arrancar y guardarlo al quedarte parado. */
+    fun autoRecord(ctx: Context) = flag(ctx, "auto_record", false)
+    fun setAutoRecord(ctx: Context, v: Boolean) = setFlag(ctx, "auto_record", v)
     fun restMinutes(ctx: Context) = sp(ctx).getInt("rest_min", 90)
     fun setRestMinutes(ctx: Context, v: Int) = sp(ctx).edit().putInt("rest_min", v).apply()
     fun nightAuto(ctx: Context) = flag(ctx, "night_auto")
     fun setNightAuto(ctx: Context, v: Boolean) {
         setFlag(ctx, "night_auto", v)
         NightMode.enabled.value = v
+        NightMode.recompute() // que se note al instante, sin esperar al sensor de luz
     }
 
     // --- Playlists (2 botones) ---

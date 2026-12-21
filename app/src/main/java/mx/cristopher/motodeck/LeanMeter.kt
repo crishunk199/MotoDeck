@@ -5,6 +5,8 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.Handler
+import android.os.HandlerThread
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.math.abs
 import kotlin.math.asin
@@ -45,6 +47,14 @@ object LeanMeter : SensorEventListener {
     private val owners = mutableSetOf<String>()
     private var sm: SensorManager? = null
 
+    /**
+     * Hilo propio para los sensores: ~400 lecturas por segundo (giroscopio + acelerómetro)
+     * en el hilo principal le quitaban tiempo al mapa y a los botones.
+     */
+    private val sensorHandler by lazy {
+        Handler(HandlerThread("motodeck-sensores").apply { start() }.looper)
+    }
+
     // Eje "arriba" de la moto en coordenadas del teléfono (unitario)
     private val up = floatArrayOf(0f, 1f, 0f)
     private val gravAvg = FloatArray(3)
@@ -74,8 +84,8 @@ object LeanMeter : SensorEventListener {
         val acc = m.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         available.value = gyro != null && acc != null
         // Muestreo rápido (~200 Hz): la vibración del motor se promedia en vez de "colarse"
-        gyro?.let { m.registerListener(this, it, SensorManager.SENSOR_DELAY_FASTEST) }
-        acc?.let { m.registerListener(this, it, SensorManager.SENSOR_DELAY_FASTEST) }
+        gyro?.let { m.registerListener(this, it, SensorManager.SENSOR_DELAY_FASTEST, sensorHandler) }
+        acc?.let { m.registerListener(this, it, SensorManager.SENSOR_DELAY_FASTEST, sensorHandler) }
     }
 
     fun stop(owner: String) {

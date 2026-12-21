@@ -21,7 +21,10 @@ object Speaker {
     private var ready = false
     private var audio: AudioManager? = null
     private var focus: AudioFocusRequest? = null
-    private val pending = mutableListOf<String>()
+    private val pending = mutableListOf<Pair<String, (() -> Unit)?>>()
+    /** Qué hacer cuando termine de decir cada frase (p. ej. ponerse a escuchar). */
+    private val callbacks = java.util.concurrent.ConcurrentHashMap<String, () -> Unit>()
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     /** Estado para mostrar en Ajustes: "Lista (Google, español)", "Iniciando…", "Error…". */
     val status = kotlinx.coroutines.flow.MutableStateFlow("Iniciando…")
@@ -52,12 +55,12 @@ object Speaker {
             t.setAudioAttributes(attrs)
             t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(id: String?) {}
-                override fun onDone(id: String?) = release()
+                override fun onDone(id: String?) { release(); fire(id) }
                 @Deprecated("Deprecated in Java")
-                override fun onError(id: String?) = release()
+                override fun onError(id: String?) { release(); fire(id) }
             })
             ready = true
-            pending.forEach { say(it) }
+            pending.forEach { (t, cb) -> say(t, cb) }
             pending.clear()
         }
         tts = if (hasGoogle) TextToSpeech(app, listener, google) else TextToSpeech(app, listener)
@@ -69,14 +72,31 @@ object Speaker {
         say(text)
     }
 
-    fun say(text: String) {
+    fun say(text: String, onDone: (() -> Unit)? = null) {
         val t = tts
-        if (t == null || !ready) { if (pending.size < 10) pending.add(text); return }
+        if (t == null || !ready) { if (pending.size < 10) pending.add(text to onDone); return }
         val a = audio ?: return
         val req = focus ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
             .setAudioAttributes(attrs).build().also { focus = it }
         a.requestAudioFocus(req)
-        t.speak(text.take(400), TextToSpeech.QUEUE_ADD, null, "say-${System.nanoTime()}")
+        val id = "say-${System.nanoTime()}"
+        if (onDone != null) callbacks[id] = onDone
+        t.speak(text.take(400), TextToSpeech.QUEUE_ADD, null, id)
+    }
+
+    val isSpeaking get() = tts?.isSpeaking == true
+
+    /** Calla lo que esté diciendo (para escuchar al asistente). */
+    fun stop() {
+        pending.clear()
+        callbacks.clear()
+        tts?.stop()
+        release()
+    }
+
+    private fun fire(id: String?) {
+        val cb = id?.let { callbacks.remove(it) } ?: return
+        mainHandler.post(cb)
     }
 
     private fun release() {

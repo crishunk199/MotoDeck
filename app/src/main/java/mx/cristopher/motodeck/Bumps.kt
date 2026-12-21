@@ -3,6 +3,8 @@ package mx.cristopher.motodeck
 import android.content.Context
 import android.location.Location
 import android.location.LocationManager
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import kotlinx.coroutines.flow.MutableStateFlow
 import mx.cristopher.motodeck.roads.EdgeHazard
@@ -60,7 +62,9 @@ object Bumps {
     private var file: File? = null
     private var nextId = 1L
 
-    // detección
+    private val main = Handler(Looper.getMainLooper())
+
+    // detección (corre en el hilo de sensores)
     private var rms2 = 1f
     private var lastPeakNs = 0L
     private var pending = false
@@ -130,7 +134,10 @@ object Bumps {
 
     private fun alpha(dt: Float, tau: Float) = 1f - exp(-dt / tau)
 
-    /** ~200 veces por segundo: aceleración vertical filtrada (m/s², sin gravedad). */
+    /**
+     * ~200 veces por segundo, desde el hilo de sensores: aceleración vertical filtrada
+     * (m/s², sin gravedad). Solo detecta; el golpe se registra en el hilo principal.
+     */
     fun onVertical(v: Float, dtS: Float, tsNs: Long) {
         val a = abs(v)
         rms2 += (v * v - rms2) * alpha(dtS, 2f)
@@ -138,13 +145,13 @@ object Bumps {
 
         if (pending && tsNs - firstPeakNs > 700_000_000L) {
             pending = false
-            if (firstPeakVal > thr * 1.6f) event(BumpKind.BACHE, firstPeakVal)
+            if (firstPeakVal > thr * 1.6f) postEvent(BumpKind.BACHE, firstPeakVal)
         }
         if (a > thr && tsNs - lastPeakNs > 100_000_000L) {
             val gap = tsNs - firstPeakNs
             if (pending && gap in 120_000_000L..700_000_000L) {
                 pending = false
-                event(BumpKind.TOPE, maxOf(firstPeakVal, a))
+                postEvent(BumpKind.TOPE, maxOf(firstPeakVal, a))
             } else {
                 pending = true
                 firstPeakNs = tsNs
@@ -152,6 +159,10 @@ object Bumps {
             }
             lastPeakNs = tsNs
         }
+    }
+
+    private fun postEvent(kind: BumpKind, peak: Float) {
+        main.post { event(kind, peak) }
     }
 
     private fun event(kind: BumpKind, peak: Float) {
@@ -164,7 +175,25 @@ object Bumps {
         if (SystemClock.elapsedRealtimeNanos() - loc.elapsedRealtimeNanos > 3_000_000_000L) return
         if (kind == BumpKind.TOPE && kmh > 35f && !slowedDown()) return
         lastEventMs = now
+        record(loc, kind, peak, now, newHits = 1)
+    }
 
+    /**
+     * Desde el asistente de voz ("tope aquí"): lo marcas tú, así que cuenta como confirmado
+     * desde la primera vez. Si al pasar varias veces no hay golpe, se retira solo como los demás.
+     * Devuelve null si se guardó, o la razón por la que no.
+     */
+    fun markHere(kind: BumpKind = BumpKind.TOPE): String? {
+        val loc = LocationHub.location.value ?: return "No tengo tu ubicación todavía"
+        if (loc.provider != LocationManager.GPS_PROVIDER || loc.accuracy > 30f) return "La señal de GPS está muy débil"
+        if (SystemClock.elapsedRealtimeNanos() - loc.elapsedRealtimeNanos > 10_000_000_000L) return "No tengo señal de GPS"
+        val now = System.currentTimeMillis()
+        lastEventMs = now // que el golpe de ese mismo tope no se cuente doble
+        record(loc, kind, 0f, now, newHits = 2)
+        return null
+    }
+
+    private fun record(loc: Location, kind: BumpKind, peak: Float, now: Long, newHits: Int) {
         val g = Roads.graph
         val st = Roads.state.value
         val m = st?.match
@@ -172,9 +201,9 @@ object Bumps {
             // Amarrado al tramo donde vas
             val e = g.edges[m.edge]
             val p = g.project(e, g.proj.x(loc.longitude), g.proj.y(loc.latitude))
-            recordOnEdge(g, e.id, e.wayId, p.offset, peak, kind, now)
+            recordOnEdge(g, e.id, e.wayId, p.offset, peak, kind, now, newHits)
         } else {
-            recordLoose(loc.latitude, loc.longitude, peak, kind, now)
+            recordLoose(loc.latitude, loc.longitude, peak, kind, now, newHits)
         }
     }
 
@@ -184,7 +213,9 @@ object Bumps {
         return max - LocationHub.speedKmh() >= 5f
     }
 
-    private fun recordOnEdge(g: RoadGraph, edge: Int, wayId: Long, offset: Double, peak: Float, kind: BumpKind, now: Long) {
+    private fun recordOnEdge(
+        g: RoadGraph, edge: Int, wayId: Long, offset: Double, peak: Float, kind: BumpKind, now: Long, newHits: Int,
+    ) {
         val cur = list.value.toMutableList()
         val idx = cur.indexOfFirst { it.edge == edge && abs(it.offset - offset) < 12.0 }
         if (idx >= 0) {
@@ -201,14 +232,14 @@ object Bumps {
             )
         } else {
             val (lat, lon) = g.latLonAt(g.edges[edge], offset)
-            cur.add(Bump(nextId++, lat, lon, wayId, edge, offset, 1, 0, 0, peak, now, kind, "sensor"))
+            cur.add(Bump(nextId++, lat, lon, wayId, edge, offset, newHits, 0, 0, peak, now, kind, "sensor"))
         }
         list.value = cur
         save()
     }
 
     /** Sin map matching seguro: se guarda suelto (gris en el mapa) y nunca avisa. */
-    private fun recordLoose(lat: Double, lon: Double, peak: Float, kind: BumpKind, now: Long) {
+    private fun recordLoose(lat: Double, lon: Double, peak: Float, kind: BumpKind, now: Long, newHits: Int) {
         val cur = list.value.toMutableList()
         val idx = cur.indexOfFirst { !it.assigned && Geo.distance(it.lat, it.lon, lat, lon) < 12f }
         if (idx >= 0) {
@@ -216,7 +247,7 @@ object Bumps {
             if (now - b.lastMs < 30_000) return
             cur[idx] = b.copy(hits = b.hits + 1, peak = maxOf(b.peak, peak), lastMs = now)
         } else {
-            cur.add(Bump(nextId++, lat, lon, 0L, -1, 0.0, 1, 0, 0, peak, now, kind, "sensor"))
+            cur.add(Bump(nextId++, lat, lon, 0L, -1, 0.0, newHits, 0, 0, peak, now, kind, "sensor"))
         }
         list.value = cur
         save()

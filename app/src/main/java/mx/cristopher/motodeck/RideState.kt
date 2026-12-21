@@ -26,9 +26,9 @@ data class RideNotification(
 )
 
 enum class VoiceMode(val label: String, val shortLabel: String) {
-    OFF("Voz apagada", "Voz off"),
-    ANNOUNCE("Voz: solo quién", "Solo quién"),
-    FULL("Voz: lee todo", "Lee todo"),
+    OFF("Voz apagada", "Sin voz"),
+    ANNOUNCE("Voz: solo quién", "Quién"),
+    FULL("Voz: lee todo", "Todo"),
 }
 
 /**
@@ -43,6 +43,8 @@ object RideState {
     val listenerConnected = MutableStateFlow(false)
     /** true desde que abres la app hasta que tocas "Salir". */
     val sessionActive = MutableStateFlow(false)
+    /** true mientras la app está en pantalla (para elegir cómo escuchar). */
+    val uiVisible = MutableStateFlow(false)
 
     @Volatile var controller: MediaController? = null
     @Volatile var service: RideNotificationService? = null

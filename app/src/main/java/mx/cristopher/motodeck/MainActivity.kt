@@ -59,19 +59,27 @@ class MainActivity : ComponentActivity() {
     /** Cierra todo: guarda la grabación, deja de compartir, deja de hablar y sale. */
     private fun exitApp() {
         RideState.sessionActive.value = false
+        Assistant.cancel()
         if (TripRecorder.recording.value) RecordingService.stop(this)
         if (LiveShare.active.value) RecordingService.stopShare(this)
+        RecordingService.stopRide(this)
         RideState.controller?.transportControls?.pause()
         finishAndRemoveTask()
     }
 
     override fun onStart() {
         super.onStart()
-        RideBrain.start(this)
+        RideState.uiVisible.value = true
+        RideBrain.start(this, "ui")
+        // Avisos con la pantalla apagada o en otra app: servicio en primer plano
+        if (Prefs.backgroundAlerts(this) && LocationHub.hasPermission(this)) {
+            runCatching { RecordingService.startRide(this) }
+        }
     }
 
     override fun onStop() {
-        RideBrain.stop()
+        RideState.uiVisible.value = false
+        RideBrain.stop("ui")
         super.onStop()
     }
 
