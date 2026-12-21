@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import app.cash.paparazzi.DeviceConfig
+import com.android.resources.Density
 import app.cash.paparazzi.Paparazzi
 import mx.cristopher.motodeck.Assistant
 import mx.cristopher.motodeck.Deck
@@ -31,7 +32,7 @@ class DeckScreenshotTest {
     @get:Rule
     val paparazzi = Paparazzi(
         // Oppo A60: 720 x 1612, ~ 360 x 806 dp
-        deviceConfig = DeviceConfig.PIXEL_5.copy(screenWidth = 720, screenHeight = 1612, xdpi = 320, ydpi = 320),
+        deviceConfig = DeviceConfig.PIXEL_5.copy(screenWidth = 720, screenHeight = 1612, xdpi = 320, ydpi = 320, density = Density.XHIGH),
     )
 
     @After fun reset() { Deck.retro = false }
