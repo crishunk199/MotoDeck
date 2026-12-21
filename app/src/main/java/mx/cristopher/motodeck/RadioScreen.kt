@@ -1,5 +1,7 @@
 package mx.cristopher.motodeck
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -76,10 +78,16 @@ private object Tube {
 fun RadioScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    // Permiso para leer tu música: cada carpeta se vuelve una estación sin internet
+    val musicLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) Radio.scanMusic(ctx)
+    }
     LaunchedEffect(Unit) {
         Radio.init(ctx)
-        if (Radio.stations.value.isEmpty()) Radio.refresh(ctx)
+        if (!Radio.hasMusicPermission(ctx)) musicLauncher.launch(Radio.musicPermission)
+        if (Radio.stations.value.none { !it.offline }) Radio.refresh(ctx)
     }
+    val song by Radio.songNow.collectAsState()
     val on by Radio.on.collectAsState()
     val freq by Radio.freq.collectAsState()
     val tuned by Radio.tuned.collectAsState()
@@ -119,6 +127,18 @@ fun RadioScreen(onBack: () -> Unit) {
                 color = lit, fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
             )
+            val kind = tuned?.let { t ->
+                when {
+                    t.offline -> "📀 TU MÚSICA · SIN INTERNET"
+                    t.local -> "📍 DE LA HUASTECA · POR INTERNET"
+                    else -> "🌐 MÉXICO · POR INTERNET"
+                }
+            }
+            if (on && kind != null) Text(kind, color = Tube.glowDim, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+            if (on && song != null) Text(
+                "♪ $song", color = lit.copy(alpha = 0.85f), fontSize = 14.sp, fontFamily = FontFamily.Monospace,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
             Text(status, color = Tube.glowDim, fontSize = 13.sp, fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center)
             Spacer(Modifier.height(10.dp))
             SignalMeter(if (on) signal else 0f)
@@ -143,6 +163,36 @@ fun RadioScreen(onBack: () -> Unit) {
             BigRadioButton("Estación ▶", Deck.Key, Modifier.weight(1f)) { Radio.seek(ctx, true) }
         }
 
+        // Lista de estaciones: tócala para ir directo
+        Spacer(Modifier.height(10.dp))
+        Text(if (Deck.retro) "> ESTACIONES" else "Estaciones", color = Deck.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 8.dp))
+        stations.forEach { st ->
+            val sel = tuned?.id == st.id && on
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 3.dp)
+                    .clip(RoundedCornerShape(Deck.radius))
+                    .background(if (sel) Tube.glowDim.copy(alpha = 0.35f) else Deck.Card)
+                    .deckBorder(RoundedCornerShape(Deck.radius))
+                    .clickable { if (!Radio.on.value) Radio.turnOn(ctx); Radio.tuneTo(ctx, st.freq) }
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    String.format(Locale.US, "%5.1f", st.freq), color = Tube.glow, fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace,
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(st.name, color = Deck.Text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(if (st.offline) "📀" else if (st.local) "📍" else "🌐", fontSize = 16.sp)
+            }
+        }
+        if (!Radio.hasMusicPermission(ctx)) {
+            BigRadioButton("Usar mi música como estaciones (sin internet)", Deck.Playlist, Modifier.fillMaxWidth().height(60.dp)) {
+                musicLauncher.launch(Radio.musicPermission)
+            }
+        }
+
         Spacer(Modifier.height(12.dp))
         var host by remember { mutableStateOf(Prefs.radioHost(ctx)) }
         Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -158,8 +208,10 @@ fun RadioScreen(onBack: () -> Unit) {
             Deck.Card, Modifier.fillMaxWidth().height(56.dp),
         ) { if (!loading) scope.launch { Radio.refresh(ctx) } }
         Text(
-            "Son estaciones de México por internet (usa datos: ~1 MB cada 2 min). Cada una tiene su lugar en el " +
-                "cuadrante; gira la perilla, arrastra el cuadrante o di \"siguiente estación\" al asistente.",
+            "Tu cel no tiene radio FM, así que: 📍 las estaciones de Huejutla y la Huasteca están en su frecuencia real " +
+                "y se oyen por internet (~1 MB cada 2 min); 🌐 otras de México llenan los huecos; 📀 cada carpeta de música " +
+                "de tu cel es una estación que funciona SIN internet. Gira la perilla, arrastra el cuadrante, toca una de la " +
+                "lista o di \"siguiente estación\" al asistente.",
             color = Deck.TextDim, fontSize = 12.sp, modifier = Modifier.padding(8.dp),
         )
     }
@@ -220,7 +272,15 @@ private fun Dial(freq: Float, stations: List<Station>, lit: Boolean, onTune: (Fl
             f += 0.5f
         }
         // Estaciones
-        stations.forEach { s -> drawCircle(glow, radius = 3.dp.toPx(), center = Offset(x(s.freq), size.height * 0.45f)) }
+        // Estaciones: punto grande = de aquí, aro = tu música (sin internet), punto chico = México
+        stations.forEach { s ->
+            val c = Offset(x(s.freq), size.height * 0.45f)
+            when {
+                s.offline -> drawCircle(glow, radius = 4.dp.toPx(), center = c, style = Stroke(2.dp.toPx()))
+                s.local -> drawCircle(glow, radius = 5.dp.toPx(), center = c)
+                else -> drawCircle(glow.copy(alpha = 0.7f), radius = 2.5f.dp.toPx(), center = c)
+            }
+        }
         // Aguja
         val nx = x(freq)
         drawLine(Tube.needle.copy(alpha = 0.35f), Offset(nx, 4f), Offset(nx, size.height - 4f), strokeWidth = 10f)

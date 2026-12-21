@@ -12,6 +12,9 @@
     <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
     <!-- Asistente de voz -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Radio con tu música (estaciones sin internet) -->
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
     <!-- Android 11+: apps que necesitamos "ver" (abrir Spotify y mostrar nombres de apps) -->
     <queries>
