@@ -31,6 +31,7 @@ class RecordingService : Service() {
     private var collector: Job? = null
     private var started = false
     private var ride = false
+    private var fgType = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -39,10 +40,7 @@ class RecordingService : Service() {
             started = true
             isRunning = true
             createChannel()
-            ServiceCompat.startForeground(
-                this, NOTIF_ID, buildNotification(),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION,
-            )
+            goForeground()
             LocationHub.start(this, "service")
             LeanMeter.start(this, "service")
             collector = scope.launch {
@@ -55,6 +53,7 @@ class RecordingService : Service() {
             }
         }
 
+        if (started && wantedType() != fgType) goForeground() // activaste o quitaste "Oye Moto"
         when (intent?.action) {
             ACTION_START_RIDE -> if (!ride) { ride = true; RideBrain.start(this, "service") }
             ACTION_STOP_RIDE -> if (ride) { ride = false; RideBrain.stop("service") }
@@ -65,6 +64,20 @@ class RecordingService : Service() {
         }
         refresh()
         return START_NOT_STICKY
+    }
+
+    /** Micrófono incluido si "Oye Moto" está activado: así escucha con la pantalla apagada. */
+    private fun wantedType(): Int {
+        var t = ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        if (Prefs.wakeWord(this) && Assistant.hasMicPermission(this)) t = t or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        return t
+    }
+
+    private fun goForeground() {
+        val want = wantedType()
+        val ok = runCatching { ServiceCompat.startForeground(this, NOTIF_ID, buildNotification(), want) }.isSuccess
+        fgType = if (ok) want else ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        if (!ok) ServiceCompat.startForeground(this, NOTIF_ID, buildNotification(), fgType)
     }
 
     /** Actualiza la notificación o se apaga si ya no hay nada activo. */
@@ -144,7 +157,8 @@ class RecordingService : Service() {
             val isStart = action == ACTION_START_REC || action == ACTION_START_SHARE || action == ACTION_START_RIDE
             if (!isStart && !isRunning) return
             val i = Intent(ctx, RecordingService::class.java).setAction(action)
-            if (isStart) ContextCompat.startForegroundService(ctx, i)
+            // Si ya está vivo basta startService (funciona aunque la app esté en segundo plano)
+            if (isStart && !isRunning) ContextCompat.startForegroundService(ctx, i)
             else ctx.startService(i)
         }
 
@@ -154,5 +168,7 @@ class RecordingService : Service() {
         fun stopShare(ctx: Context) = send(ctx, ACTION_STOP_SHARE)
         fun startRide(ctx: Context) = send(ctx, ACTION_START_RIDE)
         fun stopRide(ctx: Context) = send(ctx, ACTION_STOP_RIDE)
+        /** Vuelve a revisar si debe usar el micrófono (al cambiar "Oye Moto"). */
+        fun refreshType(ctx: Context) { if (isRunning) ctx.startService(Intent(ctx, RecordingService::class.java)) }
     }
 }

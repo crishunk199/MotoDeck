@@ -43,6 +43,8 @@ object RideState {
     val listenerConnected = MutableStateFlow(false)
     /** true desde que abres la app hasta que tocas "Salir". */
     val sessionActive = MutableStateFlow(false)
+    /** true mientras la app está en pantalla (para elegir cómo escuchar). */
+    val uiVisible = MutableStateFlow(false)
 
     @Volatile var controller: MediaController? = null
     @Volatile var service: RideNotificationService? = null

@@ -69,6 +69,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        RideState.uiVisible.value = true
         RideBrain.start(this, "ui")
         // Avisos con la pantalla apagada o en otra app: servicio en primer plano
         if (Prefs.backgroundAlerts(this) && LocationHub.hasPermission(this)) {
@@ -77,6 +78,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        RideState.uiVisible.value = false
         RideBrain.stop("ui")
         super.onStop()
     }

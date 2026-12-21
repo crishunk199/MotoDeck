@@ -259,6 +259,47 @@ fun SettingsScreen(onBack: () -> Unit) {
             "Para que funcione sin datos: Ajustes del cel › Google › Voz (o Reconocimiento de voz) › " +
                 "Reconocimiento de voz sin conexión › descarga Español (México)."
         )
+        ToggleRow("Preguntar y escuchar solo (\"¿Te lo leo?\", \"¿Contestas?\")", Prefs.autoConversation(ctx)) {
+            Prefs.setAutoConversation(ctx, it)
+        }
+        Hint(
+            "Al llegar un mensaje te pregunta si te lo lee y si quieres contestar; tú solo dices \"sí\" o \"no\" " +
+                "y le dictas la respuesta. Se manda con el botón Responder de WhatsApp/Telegram, sin abrir la app. " +
+                "En llamadas: \"contesta\" o \"cuelga\". Con la pantalla apagada necesita \"Oye Moto\" activado."
+        )
+        ToggleRow("Grabar el viaje solo al arrancar", Prefs.autoRecord(ctx)) { Prefs.setAutoRecord(ctx, it) }
+        Hint("Empieza a grabar tras un minuto a más de 20 km/h y lo guarda cuando llevas 10 minutos parado.")
+
+        Section("\"Oye Moto\" (sin tocar nada)")
+        val wakeStatus by WakeWord.status.collectAsState()
+        val wakeDownloading by WakeWord.downloading.collectAsState()
+        val wakeListening by WakeWord.listening.collectAsState()
+        var wakeOn by remember { mutableStateOf(Prefs.wakeWord(ctx)) }
+        var wakeDownloaded by remember { mutableStateOf(WakeWord.isDownloaded(ctx)) }
+        ToggleRow("Escuchar \"Oye Moto\" todo el tiempo", wakeOn) {
+            wakeOn = it
+            Prefs.setWakeWord(ctx, it)
+            if (it) WakeWord.start(ctx) else WakeWord.stop()
+            RecordingService.refreshType(ctx)
+        }
+        Status(wakeListening, "Estado: $wakeStatus")
+        Button(
+            onClick = { scope.launch { wakeDownloaded = WakeWord.download(ctx) || WakeWord.isDownloaded(ctx) } },
+            enabled = !wakeDownloading,
+            colors = ButtonDefaults.buttonColors(containerColor = Deck.Playlist),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                if (wakeDownloading) "Descargando…" else if (wakeDownloaded) "Volver a descargar la voz sin internet" else "Descargar voz sin internet (40 MB)",
+                color = Deck.Text,
+            )
+        }
+        Hint(
+            "Funciona sin datos: el teléfono reconoce \"Oye Moto\" él solo. Descárgalo una vez con WiFi. " +
+                "Con la pantalla apagada también entiende tus respuestas sin internet. " +
+                "Para que siga con la pantalla apagada deja activado \"Seguir avisando con la pantalla apagada\". " +
+                "Usa algo más de batería."
+        )
         Button(
             onClick = { Assistant.execute(ctx, mx.cristopher.motodeck.assistant.Command.Help) },
             colors = ButtonDefaults.buttonColors(containerColor = Deck.Voice),

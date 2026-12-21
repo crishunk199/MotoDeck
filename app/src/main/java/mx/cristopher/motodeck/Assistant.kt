@@ -37,6 +37,24 @@ object Assistant {
     val heard = MutableStateFlow("")
     val reply = MutableStateFlow("")
 
+    /** Pregunta que le hice y cuya respuesta estoy esperando (charla automática). */
+    private sealed class Ask {
+        class Read(val n: RideNotification) : Ask()
+        class Reply(val n: RideNotification) : Ask()
+        class Dictate(val n: RideNotification) : Ask()
+        class Confirm(val n: RideNotification, val text: String) : Ask()
+        object Call : Ask()
+    }
+
+    private var ask: Ask? = null
+        set(v) {
+            field = v
+            if (v == null) settle()
+        }
+
+    /** true mientras espera tu respuesta a una pregunta. */
+    val busy get() = ask != null
+
     private var recognizer: SpeechRecognizer? = null
     private val main = Handler(Looper.getMainLooper())
 
@@ -53,6 +71,7 @@ object Assistant {
 
     fun listen(context: Context) {
         val ctx = context.applicationContext
+        WakeWord.pause() // suelta el micrófono para Google
         if (!isAvailable(ctx)) {
             answer("No encuentro el reconocimiento de voz. Instala la app de Google desde la Play Store.")
             return
@@ -81,7 +100,136 @@ object Assistant {
 
     fun cancel() {
         runCatching { recognizer?.cancel() }
+        WakeWord.cancelOnce()
         phase.value = Phase.IDLE
+        ask = null
+        settle()
+    }
+
+    /** Cuando ya no está escuchando ni esperando respuesta, que vuelva el "Oye Moto". */
+    private fun settle() {
+        main.postDelayed({ WakeWord.resume() }, 600)
+    }
+
+    // ------------------------------------------------------------------ charla automática
+
+    /** ¿Puede preguntar y escuchar la respuesta solo? (sin que toques nada) */
+    fun canConverse(ctx: Context): Boolean =
+        hasMicPermission(ctx) && phase.value == Phase.IDLE && ask == null &&
+            (RideState.uiVisible.value || WakeWord.ready)
+
+    /** "WhatsApp, mensaje de Juan. ¿Te lo leo?" y escucha sí o no. */
+    fun offerRead(ctx: Context, n: RideNotification, question: String) = askThen(ctx, Ask.Read(n), question)
+
+    /** "Juan dice: ... ¿Contestas?" y escucha sí o no. */
+    fun offerReply(ctx: Context, n: RideNotification, question: String) = askThen(ctx, Ask.Reply(n), question)
+
+    /** "Llamada de Juan. ¿Contestas?" y escucha sí, no o cuelga. */
+    fun offerCall(ctx: Context, question: String) = askThen(ctx, Ask.Call, question)
+
+    /** La llamada ya se fue (colgaron o la contestaste en la pantalla). */
+    fun onCallGone() {
+        if (ask is Ask.Call) {
+            if (phase.value != Phase.IDLE) cancel() else ask = null
+        }
+    }
+
+    /** Escuchó "Oye Moto": te escucha la orden. */
+    fun onWake(context: Context) {
+        if (phase.value != Phase.IDLE) return
+        ask = null
+        listenFor(context.applicationContext)
+    }
+
+    private fun askThen(context: Context, a: Ask, question: String) {
+        val ctx = context.applicationContext
+        ask = a
+        reply.value = question
+        Speaker.say(question) { if (ask === a && phase.value == Phase.IDLE) listenFor(ctx) }
+        // Por si la voz se interrumpe y nunca avisa que terminó
+        main.postDelayed({ if (ask === a && phase.value == Phase.IDLE) ask = null }, 45_000)
+    }
+
+    /** Escucha con Google si la app está a la vista; con la pantalla apagada, sin internet (Vosk). */
+    private fun listenFor(ctx: Context) {
+        if (!RideState.uiVisible.value && WakeWord.ready) {
+            WakeWord.pause()
+            heard.value = ""
+            phase.value = Phase.LISTENING
+            beep()
+            main.postDelayed({
+                if (phase.value != Phase.LISTENING) return@postDelayed
+                WakeWord.listenOnce(7000) { t ->
+                    if (phase.value == Phase.IDLE) return@listenOnce // cancelado
+                    phase.value = Phase.IDLE
+                    onHeard(ctx, listOfNotNull(t))
+                }
+            }, 300)
+        } else listen(ctx)
+    }
+
+    private fun onHeard(ctx: Context, list: List<String>) {
+        val a = ask
+        val names = (0..1).map { Prefs.playlistName(ctx, it) }
+        val raw = list.firstOrNull().orEmpty().trim()
+        if (raw.isNotBlank()) heard.value = raw
+        if (a == null) {
+            if (list.isEmpty()) { answer("No te escuché"); settle(); return }
+            execute(ctx, VoiceCommands.parseBest(list, names))
+            settle()
+            return
+        }
+        val yn = list.firstNotNullOfOrNull { VoiceCommands.yesNo(it) }
+        val words = raw.split(" ").count { it.isNotBlank() }
+        val s = RideState.service
+        when (a) {
+            is Ask.Read -> when {
+                yn == true -> {
+                    val text = s?.fullPhraseOf(a.n) ?: "${a.n.title} dice: ${a.n.text}"
+                    if (s?.canReply(a.n.id) == true) askThen(ctx, Ask.Reply(a.n), "$text. ¿Contestas?")
+                    else { ask = null; answer(text) }
+                }
+                yn == false || raw.isBlank() -> { ask = null; reply.value = "Ok" }
+                else -> { ask = null; execute(ctx, VoiceCommands.parseBest(list, names)) }
+            }
+            is Ask.Reply -> when {
+                yn == true -> askThen(ctx, Ask.Dictate(a.n), "Dime el mensaje")
+                yn == false || raw.isBlank() -> { ask = null; reply.value = "Ok" }
+                // Ya dijo el mensaje de una vez ("dile que ya voy")
+                words >= 3 -> confirm(ctx, a.n, stripDile(raw))
+                else -> { ask = null; execute(ctx, VoiceCommands.parseBest(list, names)) }
+            }
+            is Ask.Dictate -> when {
+                raw.isBlank() -> { ask = null; answer("No te escuché. No mandé nada") }
+                yn == false && words <= 2 -> { ask = null; answer("Ok, no mandé nada") }
+                else -> confirm(ctx, a.n, stripDile(raw))
+            }
+            is Ask.Confirm -> {
+                ask = null
+                if (yn == true) {
+                    answer(if (s?.sendReply(a.n.id, a.text) == true) "Enviado" else "No pude mandarlo. Ábrelo en ${a.n.appLabel}")
+                } else answer("No lo mandé")
+            }
+            Ask.Call -> {
+                ask = null
+                val cmd = VoiceCommands.parseBest(list, names)
+                when {
+                    cmd == Command.HangUp || yn == false -> if (s?.declineCall() == true) reply.value = "Llamada rechazada"
+                    yn == true || cmd == Command.Reply -> if (s?.answerCall() == true) reply.value = "Contestando"
+                        else answer("No pude contestar. Usa el botón de la llamada")
+                    else -> reply.value = "Ok"
+                }
+            }
+        }
+    }
+
+    private fun confirm(ctx: Context, n: RideNotification, text: String) =
+        askThen(ctx, Ask.Confirm(n, text), "Le mando a ${n.title}: $text. ¿Lo mando?")
+
+    /** "dile que ya voy" → "ya voy" */
+    private fun stripDile(t: String): String {
+        val r = Regex("^(dile|contestale|contéstale|responde|respondele|respóndele|ponle|escribele|escríbele)\\s+(que\\s+)?", RegexOption.IGNORE_CASE)
+        return t.replace(r, "").trim().ifBlank { t }.replaceFirstChar { it.uppercase() }
     }
 
     private fun beep() = runCatching {
@@ -106,6 +254,14 @@ object Assistant {
         override fun onError(error: Int) {
             if (phase.value == Phase.IDLE) return // cancelado
             phase.value = Phase.IDLE
+            val pending = ask
+            if (pending != null) {
+                // Le pregunté algo y no contestó: no insistir
+                ask = null
+                if (pending is Ask.Dictate || pending is Ask.Confirm) answer("No te escuché. No mandé nada")
+                return
+            }
+            settle()
             when (error) {
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
                     answer("No te escuché. Toca el botón y vuelve a intentar")
@@ -126,10 +282,7 @@ object Assistant {
         override fun onResults(results: Bundle?) {
             phase.value = Phase.IDLE
             val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
-            if (list.isEmpty()) { answer("No te escuché"); return }
-            heard.value = list.first()
-            val names = (0..1).map { Prefs.playlistName(ctx, it) }
-            execute(ctx, VoiceCommands.parseBest(list, names))
+            onHeard(ctx, list)
         }
     }
 
@@ -159,6 +312,22 @@ object Assistant {
                 else { reply.value = "Leyendo el último mensaje"; s.readLatest() }
             }
             Command.WhoWrote -> answer(whoWrote())
+            Command.Reply -> {
+                val s = RideState.service
+                when {
+                    s == null -> answer("Me falta el permiso de notificaciones")
+                    s.callRinging -> if (s.answerCall()) reply.value = "Contestando" else answer("No pude contestar la llamada")
+                    else -> {
+                        val n = RideState.notifications.value.firstOrNull { !it.isCall && s.canReply(it.id) }
+                        if (n == null) answer("No tengo mensajes para contestar")
+                        else askThen(ctx, Ask.Dictate(n), "¿Qué le digo a ${n.title}?")
+                    }
+                }
+            }
+            Command.HangUp -> {
+                if (RideState.service?.declineCall() == true) reply.value = "Llamada rechazada"
+                else answer("No hay ninguna llamada")
+            }
             is Command.Nearest -> nearest(ctx, cmd.place, cmd.navigate)
             Command.Weather -> answer(weather())
             Command.Time -> {
@@ -206,7 +375,7 @@ object Assistant {
             }
             Command.Help -> answer(
                 "Puedes decirme: pon música, siguiente, sube el volumen, playlist uno, lee el mensaje, " +
-                    "quién me escribió, gasolinera cercana, llévame a la vulcanizadora, va a llover, " +
+                    "quién me escribió, contesta, cuelga, gasolinera cercana, llévame a la vulcanizadora, va a llover, " +
                     "graba el viaje, cuántos kilómetros llevo, o tope aquí"
             )
             Command.Cancel -> { reply.value = "Cancelado" }

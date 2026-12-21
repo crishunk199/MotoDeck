@@ -61,6 +61,26 @@ class VoiceCommandsTest {
         assertEquals(Command.TripStatus, p("¿cuántos kilómetros llevo?"))
     }
 
+    @Test fun llamadasYRespuestas() {
+        assertEquals(Command.Reply, p("contesta"))
+        assertEquals(Command.Reply, p("contesta la llamada"))
+        assertEquals(Command.Reply, p("respóndele"))
+        assertEquals(Command.HangUp, p("cuelga"))
+        assertEquals(Command.HangUp, p("recházala"))
+    }
+
+    @Test fun siNo() {
+        assertEquals(true, VoiceCommands.yesNo("sí"))
+        assertEquals(true, VoiceCommands.yesNo("sí, mándalo"))
+        assertEquals(true, VoiceCommands.yesNo("órale"))
+        assertEquals(false, VoiceCommands.yesNo("no"))
+        assertEquals(false, VoiceCommands.yesNo("ahorita no"))
+        assertEquals(false, VoiceCommands.yesNo("no, déjalo"))
+        // Un mensaje dictado no es ni sí ni no
+        assertEquals(null, VoiceCommands.yesNo("voy llegando en diez minutos, no me esperes a comer"))
+        assertEquals(null, VoiceCommands.yesNo("ya casi llego"))
+    }
+
     @Test fun otros() {
         assertEquals(Command.Help, p("ayuda"))
         assertEquals(Command.Cancel, p("nada"))

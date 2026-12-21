@@ -32,6 +32,13 @@ class RideNotificationService : NotificationListenerService() {
     private var currentController: MediaController? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    /** Acción "Responder" de cada mensaje (para contestar por voz). id de RideNotification → acción. */
+    private val replyActions = LinkedHashMap<Long, Notification.Action>()
+    /** Llamada entrando: botones de contestar / rechazar de su notificación. */
+    private var callAnswer: Notification.Action? = null
+    private var callDecline: Notification.Action? = null
+    private var callKey: String? = null
+
     /** Para no repetir el mismo mensaje (WhatsApp actualiza mucho sus notificaciones). */
     private val recentKeys = LinkedHashMap<String, Long>()
 
@@ -164,8 +171,54 @@ class RideNotificationService : NotificationListenerService() {
             isCall = isCall,
         )
         RideState.notifications.update { (listOf(item) + it).take(30) }
+        if (isCall) {
+            val sameCall = sbn.key == callKey
+            callKey = sbn.key
+            callAnswer = n.actions?.firstOrNull { a -> matches(a, ANSWER_WORDS) }
+            callDecline = n.actions?.firstOrNull { a -> matches(a, DECLINE_WORDS) }
+            // La misma llamada ya contestada (ahora dice "en curso"): no volver a anunciarla
+            if (sameCall && callAnswer == null) return
+        } else {
+            n.actions?.firstOrNull { a -> !a.remoteInputs.isNullOrEmpty() }?.let { a ->
+                replyActions[item.id] = a
+                while (replyActions.size > 30) replyActions.remove(replyActions.keys.first())
+            }
+        }
         announce(item)
     }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        if (sbn.key == callKey) {
+            callKey = null; callAnswer = null; callDecline = null
+            Assistant.onCallGone()
+        }
+    }
+
+    private fun matches(a: Notification.Action, words: List<String>): Boolean {
+        val t = a.title?.toString()?.lowercase().orEmpty()
+        return words.any { it in t }
+    }
+
+    val callRinging get() = callKey != null
+
+    fun canReply(id: Long) = replyActions.containsKey(id)
+
+    /** Contesta un mensaje con el botón "Responder" de su notificación (sin abrir la app). */
+    fun sendReply(id: Long, text: String): Boolean {
+        val a = replyActions[id] ?: return false
+        val inputs = a.remoteInputs ?: return false
+        return runCatching {
+            val intent = android.content.Intent()
+            val results = android.os.Bundle()
+            inputs.forEach { results.putCharSequence(it.resultKey, text) }
+            android.app.RemoteInput.addResultsToIntent(inputs, intent, results)
+            a.actionIntent.send(this, 0, intent)
+            true
+        }.getOrDefault(false)
+    }
+
+    fun answerCall(): Boolean = runCatching { callAnswer?.actionIntent?.send(); callAnswer != null }.getOrDefault(false)
+    fun declineCall(): Boolean = runCatching { callDecline?.actionIntent?.send(); callDecline != null }.getOrDefault(false)
 
     private fun appLabel(pkg: String): String {
         Prefs.KNOWN_APPS[pkg]?.let { return it }
@@ -179,12 +232,24 @@ class RideNotificationService : NotificationListenerService() {
     private fun announce(n: RideNotification) {
         // Si cerraste MotoDeck con el botón de salir, ya no habla
         if (!RideState.sessionActive.value) return
+        val auto = Prefs.autoConversation(this) && Assistant.canConverse(this)
         when (RideState.voiceMode.value) {
             VoiceMode.OFF -> return
-            VoiceMode.ANNOUNCE -> speak(if (n.isCall) "Llamada de ${n.title}" else "${n.appLabel}, mensaje de ${n.title}")
-            VoiceMode.FULL -> speak(fullPhrase(n))
+            VoiceMode.ANNOUNCE -> when {
+                // Pregunta y escucha la respuesta, sin tocar nada
+                auto && n.isCall && callAnswer != null -> Assistant.offerCall(this, "Llamada de ${n.title}. ¿Contestas?")
+                auto && !n.isCall -> Assistant.offerRead(this, n, "${n.appLabel}, mensaje de ${n.title}. ¿Te lo leo?")
+                else -> speak(if (n.isCall) "Llamada de ${n.title}" else "${n.appLabel}, mensaje de ${n.title}")
+            }
+            VoiceMode.FULL -> when {
+                auto && n.isCall && callAnswer != null -> Assistant.offerCall(this, "Llamada de ${n.title}. ¿Contestas?")
+                auto && canReply(n.id) -> Assistant.offerReply(this, n, fullPhrase(n) + ". ¿Contestas?")
+                else -> speak(fullPhrase(n))
+            }
         }
     }
+
+    fun fullPhraseOf(n: RideNotification) = fullPhrase(n)
 
     private fun fullPhrase(n: RideNotification): String =
         if (n.isCall) "Llamada de ${n.title}"
@@ -197,4 +262,9 @@ class RideNotificationService : NotificationListenerService() {
     }
 
     fun speak(text: String) = Speaker.say(text)
+
+    companion object {
+        private val ANSWER_WORDS = listOf("contestar", "responder", "answer", "aceptar", "atender", "contesta")
+        private val DECLINE_WORDS = listOf("rechazar", "colgar", "decline", "finalizar", "hang up", "ignorar", "cancelar", "rechaza")
+    }
 }

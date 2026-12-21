@@ -27,6 +27,9 @@ sealed class Command {
     data object StopRecording : Command()
     data object MarkBump : Command()
     data class SetVoice(val mode: VoiceLevel) : Command()
+    /** "Contesta": la llamada que está entrando o, si no hay, el último mensaje. */
+    data object Reply : Command()
+    data object HangUp : Command()
     data object Help : Command()
     data object Cancel : Command()
     data class Unknown(val heard: String) : Command()
@@ -55,6 +58,22 @@ object VoiceCommands {
             if (cmd !is Command.Unknown) return cmd
         }
         return Command.Unknown(candidates.firstOrNull().orEmpty())
+    }
+
+    /**
+     * Respuesta de sí o no a una pregunta del asistente ("¿Contestas?").
+     * null = no es ni sí ni no (puede ser, por ejemplo, el mensaje dictado).
+     */
+    fun yesNo(raw: String): Boolean? {
+        val t = normalize(raw)
+        if (t.isEmpty()) return null
+        val words = t.split(" ")
+        fun has(vararg w: String) = w.any { x -> if (' ' in x) t.contains(x) else x in words }
+        val no = has("no", "nel", "nop", "nada", "despues", "luego", "ahorita no", "cancela", "cancelar", "ignora", "ignoralo", "olvidalo", "dejalo")
+        val yes = has("si", "sip", "simon", "claro", "dale", "va", "ok", "okay", "orale", "sale", "por favor", "andale", "mandalo", "leelo", "contesta", "adelante", "correcto", "eso")
+        if (no && words.size <= 4) return false
+        if (yes && !no && words.size <= 4) return true
+        return null
     }
 
     fun parse(raw: String, playlistNames: List<String> = emptyList()): Command {
@@ -91,6 +110,10 @@ object VoiceCommands {
         if (has("no leas", "no me leas", "silencio", "modo silencio", "apaga la voz", "voz off", "no hables")) return Command.SetVoice(VoiceLevel.OFF)
         if (has("lee todo", "leeme todo", "lee completo", "mensajes completos")) return Command.SetVoice(VoiceLevel.FULL)
         if (has("solo quien", "nada mas quien", "solo el nombre")) return Command.SetVoice(VoiceLevel.ANNOUNCE)
+
+        // Llamadas y respuestas
+        if (has("cuelga", "colgar", "rechaza", "rechazar", "rechazala")) return Command.HangUp
+        if (has("contesta", "contestale", "contestar", "responde", "respondele", "responder", "atiende", "contestala")) return Command.Reply
 
         // Mensajes
         if (has("quien me escribio", "quien escribio", "quien me hablo", "quien me mando", "quien era")) return Command.WhoWrote

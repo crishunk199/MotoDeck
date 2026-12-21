@@ -36,6 +36,7 @@ object RideBrain {
         LeanMeter.start(ctx, "brain") // sensores para detectar topes
         // GPS propio: así los avisos siguen aunque estés en Ajustes o en "Cerca de mí"
         LocationHub.start(ctx, "brain")
+        WakeWord.start(ctx) // "Oye Moto" (si está activado)
 
         job = scope.launch {
             launch { Roads.init(ctx) }
@@ -44,6 +45,7 @@ object RideBrain {
                 Roads.onLocation(loc)        // primero: ¿en qué calle voy?
                 Bumps.onLocation(ctx, loc)   // luego: topes de ESA calle
                 RestReminder.onLocation(ctx, loc)
+                autoRecord(ctx, loc)
                 val now = System.currentTimeMillis()
                 if (now - lastSunMs > 10 * 60_000) {
                     lastSunMs = now
@@ -67,5 +69,43 @@ object RideBrain {
         job = null
         NightMode.stop()
         LeanMeter.stop("brain")
+        WakeWord.stop()
+    }
+
+    // ------------------------------------------------------------------ grabar solo
+
+    private var fastSinceMs = 0L
+    private var stoppedSinceMs = 0L
+    private var autoStarted = false
+
+    /** Arranca a grabar tras ~1 min a más de 20 km/h; guarda tras 10 min parado. */
+    private fun autoRecord(ctx: Context, loc: android.location.Location) {
+        val now = System.currentTimeMillis()
+        val kmh = if (loc.hasSpeed()) loc.speed * 3.6 else 0.0
+        val rec = TripRecorder.recording.value
+        if (!rec) {
+            autoStarted = false
+            stoppedSinceMs = 0
+            if (!Prefs.autoRecord(ctx) || kmh < 20) { fastSinceMs = 0; return }
+            if (fastSinceMs == 0L) fastSinceMs = now
+            if (now - fastSinceMs >= 60_000) {
+                fastSinceMs = 0
+                autoStarted = true
+                runCatching { RecordingService.start(ctx) }
+                    .onSuccess { if (Prefs.voiceAlerts(ctx)) Speaker.say("Empecé a grabar el viaje") }
+                    .onFailure { autoStarted = false }
+            }
+            return
+        }
+        if (!autoStarted) return // lo empezaste tú: lo paras tú
+        if (kmh > 5) { stoppedSinceMs = 0; return }
+        if (stoppedSinceMs == 0L) stoppedSinceMs = now
+        if (now - stoppedSinceMs >= 10 * 60_000) {
+            stoppedSinceMs = 0
+            autoStarted = false
+            val km = (TripRecorder.current.value?.distanceM ?: 0.0) / 1000
+            RecordingService.stop(ctx)
+            if (Prefs.voiceAlerts(ctx)) Speaker.say(String.format(java.util.Locale.US, "Viaje guardado: %.1f kilómetros", km))
+        }
     }
 }
