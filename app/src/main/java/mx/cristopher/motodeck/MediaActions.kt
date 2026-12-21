@@ -14,6 +14,7 @@ object MediaActions {
 
     /** [forcePlay]: solo reproducir (para el asistente: "pon música" nunca pausa). */
     fun playPause(ctx: Context, forcePlay: Boolean = false) {
+        if (Radio.on.value) { if (!forcePlay) Radio.turnOff(ctx); return }
         val c = RideState.controller
         if (c == null) {
             // No hay reproductor activo: mandamos la tecla "play" como unos audífonos.
@@ -26,14 +27,17 @@ object MediaActions {
     }
 
     fun pause(ctx: Context) {
+        if (Radio.on.value) { Radio.turnOff(ctx); return }
         RideState.controller?.transportControls?.pause() ?: mediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PAUSE)
     }
 
     fun next(ctx: Context) {
+        if (Radio.on.value) { Radio.seek(ctx, true); return }
         RideState.controller?.transportControls?.skipToNext() ?: mediaKey(ctx, KeyEvent.KEYCODE_MEDIA_NEXT)
     }
 
     fun previous(ctx: Context) {
+        if (Radio.on.value) { Radio.seek(ctx, false); return }
         RideState.controller?.transportControls?.skipToPrevious() ?: mediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
     }
 
@@ -61,6 +65,7 @@ object MediaActions {
      */
     fun playPlaylist(ctx: Context, link: String): Boolean {
         val uri = toSpotifyUri(link) ?: return false
+        Radio.turnOff(ctx)
         val c = RideState.controller
 
         // 1) Si Spotify está activo y acepta "reproducir esta URI", sin salir de la app

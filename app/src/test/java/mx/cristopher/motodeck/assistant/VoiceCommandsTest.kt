@@ -61,6 +61,16 @@ class VoiceCommandsTest {
         assertEquals(Command.TripStatus, p("¿cuántos kilómetros llevo?"))
     }
 
+    @Test fun radio() {
+        assertEquals(Command.RadioOn, p("pon la radio"))
+        assertEquals(Command.RadioOff, p("apaga la radio"))
+        assertEquals(Command.RadioSeek(true), p("siguiente estación"))
+        assertEquals(Command.RadioSeek(true), p("cambia de estación"))
+        assertEquals(Command.RadioSeek(false), p("estación anterior"))
+        // Sin "radio" sigue siendo la música normal
+        assertEquals(Command.Next, p("siguiente"))
+    }
+
     @Test fun otros() {
         assertEquals(Command.Help, p("ayuda"))
         assertEquals(Command.Cancel, p("nada"))

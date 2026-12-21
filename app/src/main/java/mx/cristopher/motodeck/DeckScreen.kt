@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
@@ -92,6 +93,7 @@ fun DeckScreen(
     onOpenSettings: () -> Unit,
     onOpenTelemetry: () -> Unit,
     onOpenNearby: () -> Unit,
+    onOpenRadio: () -> Unit,
     onExit: () -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -118,6 +120,9 @@ fun DeckScreen(
     val hasAccess by RideState.hasNotificationAccess.collectAsState()
     val assistantPhase by Assistant.phase.collectAsState()
     val heard by Assistant.heard.collectAsState()
+    val radioOn by Radio.on.collectAsState()
+    val radioStation by Radio.tuned.collectAsState()
+    val radioFreq by Radio.freq.collectAsState()
 
     // Permiso de ubicación para el mapa (se pide una sola vez)
     var hasLocation by remember {
@@ -153,7 +158,12 @@ fun DeckScreen(
     val clock = remember(now) { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now)) }
 
     val ui = DeckUi(
-        nowPlaying = nowPlaying,
+        // Con la radio prendida, la barra de "lo que suena" muestra la estación
+        nowPlaying = if (radioOn) NowPlaying(
+            title = radioStation?.name ?: "Estática…",
+            artist = String.format(Locale.US, "📻 Radio %.1f", radioFreq),
+            isPlaying = radioStation != null,
+        ) else nowPlaying,
         lastNotification = notifications.firstOrNull(),
         voiceMode = voiceMode,
         hasNotificationAccess = hasAccess,
@@ -187,10 +197,11 @@ fun DeckScreen(
             if (Assistant.hasMicPermission(ctx)) Assistant.toggle(ctx)
             else micLauncher.launch(Manifest.permission.RECORD_AUDIO)
         },
-        openPlayer = { runCatching { MediaActions.openPlayer(ctx) } },
+        openPlayer = { if (Radio.on.value) onOpenRadio() else runCatching { MediaActions.openPlayer(ctx) } },
         openSettings = onOpenSettings,
         openTelemetry = onOpenTelemetry,
         openNearby = onOpenNearby,
+        openRadio = onOpenRadio,
         exit = { askExit = true },
         fixPermission = { ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
     )
@@ -226,6 +237,7 @@ class DeckActions(
     val openSettings: () -> Unit = {},
     val openTelemetry: () -> Unit = {},
     val openNearby: () -> Unit = {},
+    val openRadio: () -> Unit = {},
     val exit: () -> Unit = {},
     val fixPermission: () -> Unit = {},
 )
@@ -383,20 +395,18 @@ private fun TopBar(clock: String, battery: Int, actions: DeckActions) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(
-                if (Deck.retro) "> MOTODECK" else "MotoDeck",
-                color = Deck.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-            )
+            Text(clock, color = Deck.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             val batColor = when {
                 battery in 0..15 -> Deck.Danger
                 battery in 16..30 -> Deck.Accent
                 else -> Deck.TextDim
             }
             Text(
-                "$clock · ${if (battery >= 0) "$battery%" else "--"} batería",
+                "🔋 ${if (battery >= 0) "$battery%" else "--"}",
                 color = batColor, fontSize = 13.sp, maxLines = 1,
             )
         }
+        TopIcon(Icons.Filled.Radio, "Radio", Deck.Text, actions.openRadio)
         TopIcon(Icons.Filled.Build, "Cerca", Deck.Text, actions.openNearby)
         TopIcon(Icons.Filled.Speed, "Telemetría", Deck.Text, actions.openTelemetry)
         TopIcon(Icons.Filled.Settings, "Ajustes", Deck.Text, actions.openSettings)
@@ -409,7 +419,7 @@ private fun TopIcon(icon: ImageVector, label: String, tint: Color, onClick: () -
     Column(
         Modifier
             .padding(start = 4.dp)
-            .size(width = 58.dp, height = 48.dp)
+            .size(width = 52.dp, height = 48.dp)
             .clip(RoundedCornerShape(if (Deck.retro) 4.dp else 12.dp))
             .background(Deck.Card)
             .deckBorder(RoundedCornerShape(4.dp))

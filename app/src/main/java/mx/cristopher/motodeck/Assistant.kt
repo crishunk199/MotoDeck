@@ -204,10 +204,13 @@ object Assistant {
                     VoiceMode.FULL -> "Te leo los mensajes completos"
                 })
             }
+            Command.RadioOn -> { Radio.turnOn(ctx); reply.value = "📻 Radio" }
+            Command.RadioOff -> { Radio.turnOff(ctx); answer("Radio apagada") }
+            is Command.RadioSeek -> { Radio.seek(ctx, cmd.forward); reply.value = "📻 Cambiando de estación" }
             Command.Help -> answer(
                 "Puedes decirme: pon música, siguiente, sube el volumen, playlist uno, lee el mensaje, " +
                     "quién me escribió, gasolinera cercana, llévame a la vulcanizadora, va a llover, " +
-                    "graba el viaje, cuántos kilómetros llevo, o tope aquí"
+                    "graba el viaje, cuántos kilómetros llevo, pon la radio, siguiente estación, o tope aquí"
             )
             Command.Cancel -> { reply.value = "Cancelado" }
             is Command.Unknown -> answer(
