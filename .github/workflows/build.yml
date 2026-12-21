@@ -25,8 +25,17 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
-      - name: Pruebas (map matching y topes)
-        run: gradle testDebugUnitTest --no-daemon
+      # Pruebas (map matching, topes, asistente) y capturas de pantalla del diseño
+      - name: Pruebas y capturas
+        run: gradle recordPaparazziDebug --no-daemon
+
+      - name: Guardar capturas
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturas
+          path: app/src/test/snapshots/images
+          if-no-files-found: ignore
 
       - name: Compilar
         run: gradle assembleDebug --no-daemon --stacktrace

@@ -84,6 +84,13 @@ object MediaActions {
         return true
     }
 
+    /** Abre la app que está sonando (o Spotify si no hay ninguna). */
+    fun openPlayer(ctx: Context) {
+        val pkg = RideState.controller?.packageName
+        val launch = pkg?.let { ctx.packageManager.getLaunchIntentForPackage(it) }
+        if (launch != null) ctx.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) else openSpotify(ctx)
+    }
+
     fun openSpotify(ctx: Context) {
         val launch = ctx.packageManager.getLaunchIntentForPackage(Prefs.SPOTIFY)
             ?: Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=${Prefs.SPOTIFY}"))
