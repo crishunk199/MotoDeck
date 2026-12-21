@@ -37,6 +37,19 @@ jobs:
           path: app/src/test/snapshots/images
           if-no-files-found: ignore
 
+      # Las capturas también quedan en la rama "capturas" para verlas directo en GitHub
+      - name: Publicar capturas en la rama capturas
+        if: github.event_name == 'pull_request'
+        run: |
+          set -e
+          mkdir -p /tmp/capturas && cp app/src/test/snapshots/images/*.png /tmp/capturas/
+          cd /tmp/capturas
+          git init -q -b capturas
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add . && git commit -q -m "Capturas de ${{ github.sha }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" capturas
+
       - name: Compilar
         run: gradle assembleDebug --no-daemon --stacktrace
 
