@@ -26,9 +26,9 @@ data class RideNotification(
 )
 
 enum class VoiceMode(val label: String, val shortLabel: String) {
-    OFF("Voz apagada", "Voz off"),
-    ANNOUNCE("Voz: solo quién", "Solo quién"),
-    FULL("Voz: lee todo", "Lee todo"),
+    OFF("Voz apagada", "Sin voz"),
+    ANNOUNCE("Voz: solo quién", "Quién"),
+    FULL("Voz: lee todo", "Todo"),
 }
 
 /**

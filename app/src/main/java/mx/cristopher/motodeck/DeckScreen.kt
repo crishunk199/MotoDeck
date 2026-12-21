@@ -270,7 +270,7 @@ fun DeckLayout(ui: DeckUi, actions: DeckActions, map: @Composable (Modifier) -> 
             Assistant.Phase.THINKING -> ui.heard.ifBlank { "Pensando…" }
         },
         if (ui.assistantPhase == Assistant.Phase.IDLE) Icons.Filled.Mic else Icons.Filled.GraphicEq,
-        if (ui.assistantPhase == Assistant.Phase.IDLE) Deck.Assistant else Deck.Play,
+        if (ui.assistantPhase == Assistant.Phase.IDLE) Deck.Assistant else Deck.Danger,
         weight = 1.5f, big = true, onClick = actions.assistant,
     )
 
@@ -369,7 +369,12 @@ fun RowScope.DeckButton(key: Key) {
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             val iconSize = when { key.big -> 54.dp; key.small -> 28.dp; else -> 42.dp }
-            val textSize = when { key.big -> 19.sp; key.small -> 13.sp; else -> 16.sp }
+            val textSize = when {
+                key.big -> 19.sp
+                key.small -> 13.sp
+                Deck.retro -> 14.sp // la letra de máquina es más ancha
+                else -> 16.sp
+            }
             Icon(key.icon, contentDescription = key.label, tint = content, modifier = Modifier.size(iconSize))
             Spacer(Modifier.height(2.dp))
             Text(
@@ -378,7 +383,8 @@ fun RowScope.DeckButton(key: Key) {
                 fontSize = textSize,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
-                maxLines = if (key.small) 1 else 2,
+                maxLines = if (key.big) 2 else 1,
+                softWrap = key.big,
                 overflow = TextOverflow.Ellipsis,
                 lineHeight = textSize * 1.1f,
                 modifier = Modifier.padding(horizontal = 4.dp),
@@ -395,7 +401,7 @@ private fun TopBar(clock: String, battery: Int, actions: DeckActions) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(clock, color = Deck.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(clock, color = Deck.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
             val batColor = when {
                 battery in 0..15 -> Deck.Danger
                 battery in 16..30 -> Deck.Accent
@@ -408,7 +414,7 @@ private fun TopBar(clock: String, battery: Int, actions: DeckActions) {
         }
         TopIcon(Icons.Filled.Radio, "Radio", Deck.Text, actions.openRadio)
         TopIcon(Icons.Filled.Build, "Cerca", Deck.Text, actions.openNearby)
-        TopIcon(Icons.Filled.Speed, "Telemetría", Deck.Text, actions.openTelemetry)
+        TopIcon(Icons.Filled.Speed, "Viaje", Deck.Text, actions.openTelemetry)
         TopIcon(Icons.Filled.Settings, "Ajustes", Deck.Text, actions.openSettings)
         TopIcon(Icons.Filled.PowerSettingsNew, "Salir", Deck.Danger, actions.exit)
     }
@@ -419,7 +425,7 @@ private fun TopIcon(icon: ImageVector, label: String, tint: Color, onClick: () -
     Column(
         Modifier
             .padding(start = 4.dp)
-            .size(width = 52.dp, height = 48.dp)
+            .size(width = 50.dp, height = 48.dp)
             .clip(RoundedCornerShape(if (Deck.retro) 4.dp else 12.dp))
             .background(Deck.Card)
             .deckBorder(RoundedCornerShape(4.dp))

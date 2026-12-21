@@ -244,7 +244,7 @@ fun SettingsScreen(onBack: () -> Unit) {
         Status(voiceStatus.startsWith("Lista"), "Motor de voz: $voiceStatus")
         Status(connected, if (connected) "Lector de notificaciones conectado" else "Lector de notificaciones desconectado: revisa el permiso y la batería")
         Hint("Con el casco y audífonos Bluetooth, Spotify baja el volumen mientras te lee el mensaje. " +
-            "El botón de voz de la pantalla principal cambia entre Voz off → Solo quién → Lee todo.")
+            "El botón de voz de la pantalla principal cambia entre Sin voz → Quién (solo te dice quién escribe) → Todo (lee el mensaje completo).")
 
         // ---------- Asistente ----------
         Section("Asistente de voz")
